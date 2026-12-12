@@ -33,6 +33,7 @@ struct sunxi_pinctrl_desc {
 	u8					num_functions;
 	u8					first_bank;
 	u8					num_banks;
+	u16					bank_offset;
 };
 
 struct sunxi_pinctrl_plat {
@@ -196,6 +197,9 @@ static int sunxi_pinctrl_bind(struct udevice *dev)
 	dev_set_priv(dev, desc);
 
 	plat->base = dev_read_addr_ptr(dev);
+	if (!plat->base)
+		return -EINVAL;
+	plat->base += desc->bank_offset;
 
 	ret = device_bind_driver_to_node(dev, "gpio_sunxi", dev->name,
 					 dev_ofnode(dev), &gpio_dev);
@@ -849,6 +853,35 @@ static const struct sunxi_pinctrl_desc __maybe_unused sun55i_a523_r_pinctrl_desc
 	.num_banks	= 2,
 };
 
+static const struct sunxi_pinctrl_function sun8i_t153_pinctrl_functions[] = {
+	{ "can0",	3 },	/* PJ12-PJ13 */
+	{ "can1",	3 },	/* PJ14-PJ15 */
+	{ "gpio_in",	0 },
+	{ "gpio_out",	1 },
+	{ "rgmii0",	4 },	/* PA4-PA19 */
+	{ "rgmii1",	5 },	/* PG0-PG15 */
+	{ "sdc0",	2 },	/* PF0-PF5 */
+	{ "sdc1",	2 },	/* PG0-PG5 */
+	{ "sdc2",	2 },	/* PC0-PC11 */
+	{ "spi0",	3 },	/* PC0-PC5 */
+	{ "twi0",	8 },	/* PB6-PB7 */
+	{ "twi1",	2 },	/* PB4-PB5 */
+	{ "twi2",	5 },	/* PB2-PB3 */
+	{ "twi4",	5 },	/* PD22-PD23 */
+	{ "uart0",	2 },	/* PB9-PB10 */
+	{ "uart2",	2 },	/* PB0-PB1 */
+	{ "uart5",	3 },	/* PE5-PE6 */
+	{ "uart7",	7 },	/* PJ4-PJ5 */
+};
+
+static const struct sunxi_pinctrl_desc __maybe_unused sun8i_t153_pinctrl_desc = {
+	.functions	= sun8i_t153_pinctrl_functions,
+	.num_functions	= ARRAY_SIZE(sun8i_t153_pinctrl_functions),
+	.first_bank	= SUNXI_GPIO_A,
+	.num_banks	= 11,
+	.bank_offset	= 0x80,
+};
+
 static const struct udevice_id sunxi_pinctrl_ids[] = {
 #ifdef CONFIG_PINCTRL_SUNIV_F1C100S
 	{
@@ -934,6 +967,12 @@ static const struct udevice_id sunxi_pinctrl_ids[] = {
 	{
 		.compatible = "allwinner,sun8i-h3-r-pinctrl",
 		.data = (ulong)&sun8i_h3_r_pinctrl_desc,
+	},
+#endif
+#ifdef CONFIG_PINCTRL_SUN8I_T153
+	{
+		.compatible = "allwinner,sun8i-t153-pinctrl",
+		.data = (ulong)&sun8i_t153_pinctrl_desc,
 	},
 #endif
 #ifdef CONFIG_PINCTRL_SUN7I_A20

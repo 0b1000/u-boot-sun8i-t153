@@ -471,6 +471,14 @@ config SUNXI_NEW_PINCTRL
 	  The Allwinner D1 and other new SoCs use a different register map
 	  for the GPIO block, which we need to know about in the SPL.
 
+config SUNXI_V3_PINCTRL
+	bool
+	depends on SUNXI_GPIO
+	help
+	  The Allwinner T153 and other V3-layout SoCs use a 0x80 initial bank
+	  offset, 0x80 bank stride, 0x20 drive-strength offset, and 0x30 pull
+	  register offset for the GPIO block.
+
 config XILINX_GPIO
 	bool "Xilinx GPIO driver"
 	depends on DM_GPIO

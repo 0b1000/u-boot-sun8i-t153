@@ -74,6 +74,14 @@ config PINCTRL_SUN8I_H3_R
 	default MACH_SUN8I_H3 || MACH_SUN50I_H5
 	select PINCTRL_SUNXI
 
+config PINCTRL_SUN8I_T153
+	bool "Support for the Allwinner T153 PIO"
+	default MACH_SUN8I_T153
+	select PINCTRL_SUNXI
+	help
+	  Enable pin controller and GPIO support for the Allwinner T153
+	  (sun8i-t153) SoC using the V3 register layout.
+
 config PINCTRL_SUN8I_V3S
 	bool "Support for the Allwinner V3s PIO"
 	default MACH_SUN8I_V3S
