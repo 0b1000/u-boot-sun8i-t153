@@ -26,6 +26,7 @@ properties:
           - const: allwinner,sun8i-h3-spi
       - items:
           - enum:
+              - allwinner,sun8i-t153-spi
               - allwinner,sun20i-d1-spi
               - allwinner,sun50i-r329-spi-dbi
           - const: allwinner,sun50i-r329-spi
@@ -100,6 +101,7 @@ allOf:
           compatible:
             contains:
               enum:
+                - allwinner,sun8i-t153-spi
                 - allwinner,sun50i-r329-spi
                 - allwinner,sun55i-a523-spi
     then:

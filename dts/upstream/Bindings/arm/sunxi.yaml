@@ -16,6 +16,11 @@ properties:
   compatible:
     oneOf:
 
+      - description: Alientek ATK-DLT153S-NAND
+        items:
+          - const: alientek,atk-dlt153s-nand
+          - const: allwinner,sun8i-t153
+
       - description: Allwinner A100 Perf1 Board
         items:
           - const: allwinner,a100-perf1

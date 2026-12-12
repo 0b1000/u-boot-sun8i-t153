@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/alientek,atk-rgb-7-600p.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Alientek 7-inch 1024x600 RGB TFT LCD Panel
+
+maintainers:
+  - Maxime Ripard <mripard@kernel.org>
+
+allOf:
+  - $ref: panel-dpi.yaml#
+
+properties:
+  compatible:
+    items:
+      - const: alientek,atk-rgb-7-600p
+      - {} # panel-dpi, but not listed here to avoid false select
+
+  backlight: true
+  panel-timing: true
+  port: true
+  power-supply: true
+
+additionalProperties: false

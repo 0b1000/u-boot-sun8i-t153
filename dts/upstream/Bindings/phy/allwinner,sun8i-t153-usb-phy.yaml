@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/phy/allwinner,sun8i-t153-usb-phy.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner T153 USB 2.0 PHY
+
+maintainers:
+  - Chen-Yu Tsai <wens@csie.org>
+  - Maxime Ripard <mripard@kernel.org>
+
+properties:
+  "#phy-cells":
+    const: 1
+
+  compatible:
+    const: allwinner,sun8i-t153-usb-phy
+
+  reg:
+    items:
+      - description: PHY Control registers
+      - description: PHY PMU0 registers
+      - description: PHY PMU1 registers
+      - description: USB 2.0 top digital control registers
+      - description: USB OTG PHY interface control registers
+
+  reg-names:
+    items:
+      - const: phy_ctrl
+      - const: pmu0
+      - const: pmu1
+      - const: phy_top
+      - const: otg_ctrl
+
+  clocks:
+    items:
+      - description: USB OTG PHY bus clock
+      - description: USB Host 1 PHY bus clock
+      - description: USB 2.0 subsystem AHB clock
+      - description: USB 2.0 subsystem switch config clock
+      - description: USB 2.0 PHY reference clock
+
+  clock-names:
+    items:
+      - const: usb0_phy
+      - const: usb1_phy
+      - const: sys_ahb
+      - const: sys_cfg
+      - const: phy_ref
+
+  resets:
+    items:
+      - description: USB OTG PHY reset (may share the same reset line as USB1)
+      - description: USB Host 1 PHY reset (may share the same reset line as USB0)
+
+  reset-names:
+    items:
+      - const: usb0_reset
+      - const: usb1_reset
+
+  usb0_id_det-gpios:
+    maxItems: 1
+    description: GPIO to the USB OTG ID pin
+
+  usb0_vbus_det-gpios:
+    maxItems: 1
+    description: GPIO to the USB OTG VBUS detect pin
+
+  usb0_vbus-supply:
+    description: Regulator controlling USB OTG VBUS
+
+  usb1_vbus-supply:
+    description: Regulator controlling USB1 Host controller
+
+required:
+  - "#phy-cells"
+  - compatible
+  - clocks
+  - clock-names
+  - reg
+  - reg-names
+  - resets
+  - reset-names
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/sun8i-t153-ccu.h>
+    #include <dt-bindings/reset/sun8i-t153-ccu.h>
+
+    usbphy: phy@4100000 {
+        #phy-cells = <1>;
+        compatible = "allwinner,sun8i-t153-usb-phy";
+        reg = <0x04100000 0x100>,
+              <0x04201800 0x4>,
+              <0x04300800 0x4>,
+              <0x04180000 0x100>,
+              <0x04200400 0x30>;
+        reg-names = "phy_ctrl", "pmu0", "pmu1", "phy_top", "otg_ctrl";
+        clocks = <&ccu CLK_BUS_USB0>, <&ccu CLK_BUS_USB1>,
+                 <&ccu CLK_BUS_USB2P0_SYS_AHB>,
+                 <&ccu CLK_BUS_USB2P0_SYS_AHB_SW_CFG>,
+                 <&ccu CLK_BUS_USB2P0_SYS_PHY_REF>;
+        clock-names = "usb0_phy", "usb1_phy", "sys_ahb", "sys_cfg", "phy_ref";
+        resets = <&ccu RST_USB_2P0_SYS>, <&ccu RST_USB_2P0_SYS>;
+        reset-names = "usb0_reset", "usb1_reset";
+    };

@@ -12,6 +12,25 @@ maintainers:
 
 allOf:
   - $ref: dma-controller.yaml#
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun8i-t153-dma
+    then:
+      properties:
+        clocks:
+          minItems: 3
+          maxItems: 3
+        clock-names:
+          minItems: 3
+          maxItems: 3
+    else:
+      properties:
+        clocks:
+          maxItems: 2
+        clock-names:
+          maxItems: 2
 
 properties:
   "#dma-cells":
@@ -21,6 +40,7 @@ properties:
   compatible:
     oneOf:
       - enum:
+          - allwinner,sun8i-t153-dma
           - allwinner,sun20i-d1-dma
           - allwinner,sun50i-a64-dma
           - allwinner,sun50i-a100-dma
@@ -43,12 +63,14 @@ properties:
 
   clocks:
     minItems: 1
-    maxItems: 2
+    maxItems: 3
 
   clock-names:
+    minItems: 1
     items:
       - const: bus
       - const: mbus
+      - const: mbus-en
 
   resets:
     maxItems: 1
@@ -67,6 +89,7 @@ if:
     compatible:
       contains:
         enum:
+          - allwinner,sun8i-t153-dma
           - allwinner,sun20i-d1-dma
           - allwinner,sun50i-a100-dma
           - allwinner,sun50i-h6-dma
