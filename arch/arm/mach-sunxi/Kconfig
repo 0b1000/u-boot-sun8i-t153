@@ -1303,6 +1303,13 @@ config SPL_SPI_SUNXI
 	  sunxi SPI Flash. It uses the same method as the boot ROM, so does
 	  not need any extra configuration.
 
+config SPL_SPI_SUNXI_NAND
+	bool "Support for SPI NAND Flash in sunxi SPL"
+	depends on SPL_SPI_SUNXI && MACH_SUN8I_T153
+	help
+	  Enable SPI-NAND page read (0x13/0x0F/0x03) support in the lightweight
+	  sunxi SPL SPI loader for 2048-byte page SPI-NAND devices.
+
 config PINE64_DT_SELECTION
 	bool "Enable Pine64 device tree selection code"
 	depends on MACH_SUN50I

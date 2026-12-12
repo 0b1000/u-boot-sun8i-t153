@@ -89,10 +89,15 @@ void __noreturn jump_to_image_linux(struct spl_image_info *spl_image)
 #if CONFIG_IS_ENABLED(OPTEE_IMAGE)
 void __noreturn jump_to_image_optee(struct spl_image_info *spl_image)
 {
+	void *fdt_addr = spl_image->fdt_addr;
+
 	/* flush and turn off caches before jumping to OPTEE */
 	cleanup_before_linux();
 
-	spl_optee_entry(NULL, NULL, spl_image->fdt_addr,
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153))
+		fdt_addr = NULL;
+
+	spl_optee_entry(NULL, NULL, fdt_addr,
 			(void *)spl_image->entry_point);
 }
 #endif
