@@ -10,6 +10,7 @@
 #include <asm/cache.h>
 
 #include <asm/arch/cpu.h>
+#include <asm/arch/watchdog.h>
 #include <asm/armv7.h>
 #include <asm/gic.h>
 #include <asm/io.h>
@@ -58,6 +59,28 @@
 #define SUN8I_R528_C0_CPU_STATUS		(0x0080)
 
 #define SUN8I_R528_C0_STATUS_STANDBYWFI		(16)
+
+/*
+ * T153 uses a dedicated CPUIDLE/R_CPUCFG hardware sequencer at 0x07050000
+ * for secondary core bring-up and power-down, plus SPC/TZPC controllers
+ * for Non-Secure peripheral access.
+ */
+#define SUN8I_T153_CPU_ENTRY(cpu)		(0x0070 + (cpu) * 0x4)
+#define SUN8I_T153_CPU_STATE(cpu)		(0x1050 + (cpu) * 0x4)
+#define SUN8I_T153_CPU_PWR_CTRL(cpu)		(0x1070 + (cpu) * 0x4)
+#define SUN8I_T153_CPU_SW_WAKEUP(cpu)		(0x1080 + (cpu) * 0x4)
+#define SUN8I_T153_CPUIDLE_EN			(0x1100)
+#define SUN8I_T153_CPUIDLE_DLY0			(0x1140)
+#define SUN8I_T153_CPUIDLE_DLY1			(0x1144)
+
+#define SUN8I_T153_SPC_BASE			0x02006000
+#define SUN8I_T153_R_SPC_BASE			0x07020000
+#define SUN8I_T153_CPUX_SPC_BASE		0x08150000
+#define SUN8I_T153_DMAC0_SEC_REG		0x03001020
+#define SUN8I_T153_HSTIMER_SEC_REG		0x03008008
+#define SUN8I_T153_MCU_TIMER_SEC_REG		0x01a08008
+#define SUN8I_T153_PIO_SEC_BASE			0x036040f0
+#define SUN8I_T153_R_PIO_SEC_REG		0x07096570
 
 /* Only newer cores have this additional IP block. */
 #ifndef SUNXI_R_CPUCFG_BASE
@@ -299,6 +322,51 @@ int __secure psci_cpu_on(u32 __always_unused unused, u32 mpidr, u32 pc,
 {
 	u32 cpu = (mpidr & 0x3);
 
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
+		int timeout;
+
+		if ((mpidr & ~0x3U) || cpu == 0 ||
+		    cpu >= CONFIG_ARMV7_PSCI_NR_CPUS)
+			return ARM_PSCI_RET_INVAL;
+
+		if ((readl(SUNXI_R_CPUCFG_BASE +
+			   SUN8I_T153_CPU_STATE(cpu)) & 0xff) != 0xff)
+			return ARM_PSCI_RET_ALREADY_ON;
+
+		psci_save(cpu, pc, context_id);
+
+		writel((u32)&psci_cpu_entry,
+		       SUNXI_R_CPUCFG_BASE + SUN8I_T153_CPU_ENTRY(cpu));
+		setbits_le32(SUNXI_R_CPUCFG_BASE +
+			     SUN8I_T153_CPU_SW_WAKEUP(cpu), BIT(0));
+
+		timeout = 1000000;
+		while (((readl(SUNXI_R_CPUCFG_BASE +
+			       SUN8I_T153_CPU_STATE(cpu)) & 0xff) != 0xff) &&
+		       --timeout > 0)
+			;
+		if (!timeout) {
+			clrbits_le32(SUNXI_R_CPUCFG_BASE +
+				     SUN8I_T153_CPU_SW_WAKEUP(cpu), BIT(0));
+			return ARM_PSCI_RET_INTERNAL_FAILURE;
+		}
+
+		setbits_le32(SUNXI_R_CPUCFG_BASE +
+			     SUN8I_T153_CPU_SW_WAKEUP(cpu), BIT(16));
+		timeout = 1000000;
+		while ((readl(SUNXI_R_CPUCFG_BASE +
+			      SUN8I_T153_CPU_SW_WAKEUP(cpu)) & BIT(16)) &&
+		       --timeout > 0)
+			;
+		if (!timeout) {
+			clrbits_le32(SUNXI_R_CPUCFG_BASE +
+				     SUN8I_T153_CPU_SW_WAKEUP(cpu), BIT(0));
+			return ARM_PSCI_RET_INTERNAL_FAILURE;
+		}
+
+		return ARM_PSCI_RET_SUCCESS;
+	}
+
 	/* store target PC and context id */
 	psci_save(cpu, pc, context_id);
 
@@ -328,6 +396,33 @@ int __secure psci_cpu_on(u32 __always_unused unused, u32 mpidr, u32 pc,
 
 s32 __secure psci_cpu_off(void)
 {
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
+		u32 mpidr, cpu;
+
+		asm volatile("mrc p15, 0, %0, c0, c0, 5" : "=r" (mpidr));
+		cpu = mpidr & 0x3;
+		if (cpu >= CONFIG_ARMV7_PSCI_NR_CPUS)
+			return ARM_PSCI_RET_INVAL;
+
+		/*
+		 * Arm the T153 CPUIDLE hardware sequencer power-down request
+		 * (PWR_CTRL BIT(16)) before flushing caches and issuing WFI.
+		 */
+		setbits_le32(SUNXI_R_CPUCFG_BASE +
+			     SUN8I_T153_CPU_SW_WAKEUP(cpu), BIT(0));
+		writel((u32)&psci_cpu_entry,
+		       SUNXI_R_CPUCFG_BASE + SUN8I_T153_CPU_ENTRY(cpu));
+		setbits_le32(SUNXI_R_CPUCFG_BASE +
+			     SUN8I_T153_CPU_PWR_CTRL(cpu), BIT(16));
+
+		psci_cpu_off_common();
+		dsb();
+		isb();
+
+		while (1)
+			wfi();
+	}
+
 	psci_cpu_off_common();
 
 	/* Ask CPU0 via SGI15 to pull the rug... */
@@ -339,9 +434,142 @@ s32 __secure psci_cpu_off(void)
 		wfi();
 }
 
+void __secure psci_arch_cpu_entry(void)
+{
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
+		u32 mpidr;
+
+		asm volatile("mrc p15, 0, %0, c0, c0, 5" : "=r" (mpidr));
+		clrbits_le32(SUNXI_R_CPUCFG_BASE +
+			     SUN8I_T153_CPU_SW_WAKEUP(mpidr & 0x3), BIT(0));
+	}
+}
+
+#ifdef CONFIG_MACH_SUN8I_T153
+void __secure psci_system_reset(void)
+{
+	writel(SUN8I_T153_WDT_KEY | BIT(0),
+	       SUNXI_TIMER_BASE + SUN8I_T153_WDT_SRST_REG);
+	writel(SUN8I_T153_WDT_KEY | BIT(0),
+	       SUNXI_TIMER_BASE + SUN8I_T153_WDT_CFG_REG);
+	writel(SUN8I_T153_WDT_KEY | 0x11,
+	       SUNXI_TIMER_BASE + SUN8I_T153_WDT_MODE_REG);
+
+	while (1)
+		wfi();
+}
+
+s32 __secure psci_affinity_info(u32 __always_unused function_id,
+				u32 target_affinity,
+				u32 lowest_affinity_level)
+{
+	u32 cpu = target_affinity & 0x3;
+
+	if (lowest_affinity_level > 0)
+		return ARM_PSCI_RET_INVAL;
+
+	if (target_affinity & ~0x3U)
+		return ARM_PSCI_RET_INVAL;
+
+	if (cpu >= CONFIG_ARMV7_PSCI_NR_CPUS)
+		return ARM_PSCI_RET_INVAL;
+
+	if ((readl(SUNXI_R_CPUCFG_BASE + SUN8I_T153_CPU_STATE(cpu)) & 0xff) ==
+	    0xff)
+		return PSCI_AFFINITY_LEVEL_OFF;
+
+	return PSCI_AFFINITY_LEVEL_ON;
+}
+
+u32 __secure psci_version(void)
+{
+	if (IS_ENABLED(CONFIG_ARMV7_PSCI_1_0))
+		return ARM_PSCI_VER_1_0;
+	if (IS_ENABLED(CONFIG_ARMV7_PSCI_0_2))
+		return ARM_PSCI_VER_0_2;
+
+	return ARM_PSCI_RET_NI;
+}
+
+s32 __secure psci_features(u32 __always_unused function_id, u32 psci_fid)
+{
+	if (!IS_ENABLED(CONFIG_ARMV7_PSCI_1_0))
+		return ARM_PSCI_RET_NI;
+
+	switch (psci_fid) {
+	case ARM_PSCI_0_2_FN_PSCI_VERSION:
+	case ARM_PSCI_0_2_FN_CPU_OFF:
+	case ARM_PSCI_0_2_FN_CPU_ON:
+	case ARM_PSCI_0_2_FN_AFFINITY_INFO:
+	case ARM_PSCI_0_2_FN_SYSTEM_RESET:
+	case ARM_PSCI_1_0_FN_PSCI_FEATURES:
+		return 0;
+	default:
+		return ARM_PSCI_RET_NI;
+	}
+}
+#endif
+
+void psci_board_init(void)
+{
+	static const u16 pio_sec_offs[] = {
+		0x000, 0x080, 0x100, 0x180, 0x200, 0x280, 0x300, 0x480, 0x500
+	};
+	int i;
+
+	if (!IS_ENABLED(CONFIG_MACH_SUN8I_T153))
+		return;
+
+	/* Unlock main SPC decoder ports (0..7) for Non-Secure access */
+	for (i = 0; i < 8; i++)
+		writel(0xffffffff, SUN8I_T153_SPC_BASE + 0x04 + i * 0x10);
+
+	/* Unlock CPUX SPC */
+	writel(0, SUN8I_T153_CPUX_SPC_BASE + 0x00);
+	writel(0, SUN8I_T153_CPUX_SPC_BASE + 0x04);
+	writel(0, SUN8I_T153_CPUX_SPC_BASE + 0x08);
+
+	/* Unlock R_SPC decoder ports (0..2) */
+	for (i = 0; i < 3; i++)
+		writel(0xffffffff, SUN8I_T153_R_SPC_BASE + 0x04 + i * 0x10);
+
+	/* Enable Non-Secure access to R_PRCM, CCU, DMAC0, and SPC misc */
+	setbits_le32(SUNXI_PRCM_BASE + 0x290, 0x7);
+	writel(0x7, SUNXI_CCM_BASE + 0x1f00);
+	writel(0xffff, SUN8I_T153_DMAC0_SEC_REG);
+	writel(~BIT(7), SUN8I_T153_SPC_BASE + 0xe0);
+
+	/* Clear HSTIMER and MCU_TIMER security bits */
+	writel(0x80000002, SUNXI_CCM_BASE + 0x800);
+	writel(0x00010001, SUNXI_CCM_BASE + 0x850);
+	writel(0, SUN8I_T153_HSTIMER_SEC_REG);
+	writel(0x80000002, SUNXI_CCM_BASE + 0x860);
+	writel(0x00010001, SUNXI_CCM_BASE + 0x870);
+	writel(0, SUN8I_T153_MCU_TIMER_SEC_REG);
+
+	/* Unlock all PIO and R_PIO banks for Non-Secure access */
+	for (i = 0; i < ARRAY_SIZE(pio_sec_offs); i++)
+		writel(0, SUN8I_T153_PIO_SEC_BASE + pio_sec_offs[i]);
+	writel(0, SUN8I_T153_R_PIO_SEC_REG);
+
+	/* Initialize T153 CPUIDLE hardware power sequencer */
+	for (i = 0; i < 4; i++)
+		setbits_le32(SUNXI_R_CPUCFG_BASE +
+			     SUN8I_T153_CPU_PWR_CTRL(i), BIT(4));
+	writel(24, SUNXI_R_CPUCFG_BASE + SUN8I_T153_CPUIDLE_DLY1);
+	writel(24, SUNXI_R_CPUCFG_BASE + SUN8I_T153_CPUIDLE_DLY0);
+	writel(0x16aa0000, SUNXI_R_CPUCFG_BASE + SUN8I_T153_CPUIDLE_EN);
+	writel(0xaa160001, SUNXI_R_CPUCFG_BASE + SUN8I_T153_CPUIDLE_EN);
+	clrbits_le32(SUNXI_R_CPUCFG_BASE +
+		     SUN8I_T153_CPU_SW_WAKEUP(0), BIT(0));
+}
+
 void __secure psci_arch_init(void)
 {
 	u32 reg;
+
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153))
+		return;
 
 	/* SGI15 as Group-0 */
 	clrbits_le32(GICD_BASE + GICD_IGROUPRn, BIT(15));
