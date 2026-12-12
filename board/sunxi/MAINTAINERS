@@ -646,6 +646,7 @@ ALIENTEK ATK-DLT153S-NAND BOARD
 M:	0b1000 <14858335+0b1000@users.noreply.github.com>
 S:	Maintained
 F:	arch/arm/dts/sun8i-t153-atk-dlt153s-nand-u-boot.dtsi
+F:	board/sunxi/atk-dlt153s-nand.env
 F:	configs/sun8i-t153-atk-dlt153s-nand_defconfig
 F:	dts/upstream/src/arm/allwinner/sun8i-t153.dtsi
 F:	dts/upstream/src/arm/allwinner/sun8i-t153-atk-dlt153s-nand.dts
