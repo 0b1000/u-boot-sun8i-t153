@@ -107,7 +107,8 @@ static int mmc_set_mod_clk(struct sunxi_mmc_priv *priv, unsigned int hz)
 		 * Adjust the calculation accordingly: 600 * hidden2 / 3 for
 		 * MMC0/1, and 600 * hidden2 / 3 * 2 for MMC2.
 		 */
-		if (IS_ENABLED(CONFIG_MACH_SUN55I_A523)) {
+		if (IS_ENABLED(CONFIG_MACH_SUN55I_A523) ||
+		    IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
 			pll_hz /= 3;
 			if (priv->mmc_no == 2)
 				pll_hz *= 2;
@@ -166,8 +167,9 @@ static int mmc_set_mod_clk(struct sunxi_mmc_priv *priv, unsigned int hz)
 			CCM_MMC_CTRL_SCLK_DLY(sclk_dly);
 	}
 
-	/* The A523 has a second divider, not a shift. */
-	if (IS_ENABLED(CONFIG_MACH_SUN55I_A523))
+	/* The A523 and T153 have a second divider, not a shift. */
+	if (IS_ENABLED(CONFIG_MACH_SUN55I_A523) ||
+	    IS_ENABLED(CONFIG_MACH_SUN8I_T153))
 		n = (1U << n) - 1;
 
 	writel(CCM_MMC_CTRL_ENABLE| pll | CCM_MMC_CTRL_N(n) |
@@ -486,6 +488,33 @@ static void sunxi_mmc_reset(void *regs)
 	}
 }
 
+#define T153_CCU_SMHC_SW_CFG	0x5c0
+#define T153_CCU_SMHC_BGR_BASE	0xd0c
+#define T153_SMHC_AHB_GATE	BIT(0)
+#define T153_SMHC_AHB_RESET	BIT(16)
+
+static unsigned int get_mclk_offset(void)
+{
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153))
+		return 0xd00;
+
+	if (IS_ENABLED(CONFIG_MACH_SUN9I))
+		return 0x410;
+
+	if (IS_ENABLED(CONFIG_SUN50I_GEN_H6) || IS_ENABLED(CONFIG_SUNXI_GEN_NCAT2))
+		return 0x830;
+
+	return 0x88;
+}
+
+static unsigned int get_mclk_stride(void)
+{
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153))
+		return 0x10;
+
+	return 4;
+}
+
 /* non-DM code here is used by the (ARM) SPL only */
 
 #if !CONFIG_IS_ENABLED(DM_MMC)
@@ -502,28 +531,25 @@ static int mmc_resource_init(int sdc_no)
 	switch (sdc_no) {
 	case 0:
 		priv->reg = (struct sunxi_mmc *)SUNXI_MMC0_BASE;
-		priv->mclkreg = ccm + CCU_MMC0_CLK_CFG;
 		break;
 	case 1:
 		priv->reg = (struct sunxi_mmc *)SUNXI_MMC1_BASE;
-		priv->mclkreg = ccm + CCU_MMC1_CLK_CFG;
 		break;
 #ifdef SUNXI_MMC2_BASE
 	case 2:
 		priv->reg = (struct sunxi_mmc *)SUNXI_MMC2_BASE;
-		priv->mclkreg = ccm + CCU_MMC2_CLK_CFG;
 		break;
 #endif
 #ifdef SUNXI_MMC3_BASE
 	case 3:
 		priv->reg = (struct sunxi_mmc *)SUNXI_MMC3_BASE;
-		priv->mclkreg = ccm + CCU_MMC3_CLK_CFG;
 		break;
 #endif
 	default:
 		printf("Wrong mmc number %d\n", sdc_no);
 		return -1;
 	}
+	priv->mclkreg = ccm + get_mclk_offset() + sdc_no * get_mclk_stride();
 	priv->mmc_no = sdc_no;
 
 	return 0;
@@ -577,7 +603,8 @@ struct mmc *sunxi_mmc_init(int sdc_no)
 
 	if ((IS_ENABLED(CONFIG_MACH_SUN50I) || IS_ENABLED(CONFIG_MACH_SUN8I) ||
 	    IS_ENABLED(CONFIG_MACH_SUN9I) || IS_ENABLED(CONFIG_SUN50I_GEN_H6) ||
-	    IS_ENABLED(CONFIG_MACH_SUN55I_A523)) && (sdc_no == 2))
+	    IS_ENABLED(CONFIG_MACH_SUN55I_A523) ||
+	    IS_ENABLED(CONFIG_MACH_SUN8I_T153)) && (sdc_no == 2))
 		cfg->host_caps = MMC_MODE_8BIT;
 
 	cfg->host_caps |= MMC_MODE_HS_52MHz | MMC_MODE_HS;
@@ -591,23 +618,31 @@ struct mmc *sunxi_mmc_init(int sdc_no)
 
 	/* config ahb clock */
 	debug("init mmc %d clock and io\n", sdc_no);
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
+		setbits_le32(ccm + T153_CCU_SMHC_SW_CFG, BIT(5 + sdc_no));
+		setbits_le32(ccm + T153_CCU_SMHC_BGR_BASE +
+			     sdc_no * get_mclk_stride(), T153_SMHC_AHB_GATE);
+		setbits_le32(ccm + T153_CCU_SMHC_BGR_BASE +
+			     sdc_no * get_mclk_stride(), T153_SMHC_AHB_RESET);
+	} else {
 #if !defined(CONFIG_SUN50I_GEN_H6) && !defined(CONFIG_SUNXI_GEN_NCAT2)
-	setbits_le32(ccm + CCU_AHB_GATE0, 1 << AHB_GATE_OFFSET_MMC(sdc_no));
+		setbits_le32(ccm + CCU_AHB_GATE0, 1 << AHB_GATE_OFFSET_MMC(sdc_no));
 
 #ifdef CONFIG_SUNXI_GEN_SUN6I
-	/* unassert reset */
-	setbits_le32(ccm + CCU_AHB_RESET0_CFG, 1 << AHB_RESET_OFFSET_MMC(sdc_no));
+		/* unassert reset */
+		setbits_le32(ccm + CCU_AHB_RESET0_CFG, 1 << AHB_RESET_OFFSET_MMC(sdc_no));
 #endif
 #if defined(CONFIG_MACH_SUN9I)
-	/* sun9i has a mmc-common module, also set the gate and reset there */
-	writel(SUNXI_MMC_COMMON_CLK_GATE | SUNXI_MMC_COMMON_RESET,
-	       SUNXI_MMC_COMMON_BASE + 4 * sdc_no);
+		/* sun9i has a mmc-common module, also set the gate and reset there */
+		writel(SUNXI_MMC_COMMON_CLK_GATE | SUNXI_MMC_COMMON_RESET,
+		       SUNXI_MMC_COMMON_BASE + 4 * sdc_no);
 #endif
 #else /* CONFIG_SUN50I_GEN_H6 */
-	setbits_le32(ccm + CCU_H6_MMC_GATE_RESET, 1 << sdc_no);
-	/* unassert reset */
-	setbits_le32(ccm + CCU_H6_MMC_GATE_RESET, 1 << (RESET_SHIFT + sdc_no));
+		setbits_le32(ccm + CCU_H6_MMC_GATE_RESET, 1 << sdc_no);
+		/* unassert reset */
+		setbits_le32(ccm + CCU_H6_MMC_GATE_RESET, 1 << (RESET_SHIFT + sdc_no));
 #endif
+	}
 	ret = mmc_set_mod_clk(priv, 24000000);
 	if (ret)
 		return NULL;
@@ -661,17 +696,6 @@ static const struct dm_mmc_ops sunxi_mmc_ops = {
 	.get_cd		= sunxi_mmc_getcd,
 };
 
-static unsigned get_mclk_offset(void)
-{
-	if (IS_ENABLED(CONFIG_MACH_SUN9I))
-		return 0x410;
-
-	if (IS_ENABLED(CONFIG_SUN50I_GEN_H6) || IS_ENABLED(CONFIG_SUNXI_GEN_NCAT2))
-		return 0x830;
-
-	return 0x88;
-};
-
 static int sunxi_mmc_probe(struct udevice *dev)
 {
 	struct mmc_uclass_priv *upriv = dev_get_uclass_priv(dev);
@@ -707,7 +731,12 @@ static int sunxi_mmc_probe(struct udevice *dev)
 	ccu_reg = (u32 *)(uintptr_t)ofnode_get_addr(args.node);
 
 	priv->mmc_no = ((uintptr_t)priv->reg - SUNXI_MMC0_BASE) / 0x1000;
-	priv->mclkreg = (void *)ccu_reg + get_mclk_offset() + priv->mmc_no * 4;
+	priv->mclkreg = (void *)ccu_reg + get_mclk_offset() +
+			priv->mmc_no * get_mclk_stride();
+
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153))
+		setbits_le32((void *)ccu_reg + T153_CCU_SMHC_SW_CFG,
+			     BIT(5 + priv->mmc_no));
 
 	ret = clk_get_by_name(dev, "ahb", &gate_clk);
 	if (!ret)
@@ -744,6 +773,8 @@ static const struct udevice_id sunxi_mmc_ids[] = {
 	{ .compatible = "allwinner,sun5i-a13-mmc" },
 	{ .compatible = "allwinner,sun7i-a20-mmc" },
 	{ .compatible = "allwinner,sun8i-a83t-emmc" },
+	{ .compatible = "allwinner,sun8i-t153-mmc" },
+	{ .compatible = "allwinner,sun8i-t153-emmc" },
 	{ .compatible = "allwinner,sun9i-a80-mmc" },
 	{ .compatible = "allwinner,sun20i-d1-mmc" },
 	{ .compatible = "allwinner,sun50i-a64-mmc" },
