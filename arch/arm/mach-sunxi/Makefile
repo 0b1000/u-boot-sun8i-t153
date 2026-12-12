@@ -25,7 +25,11 @@ obj-$(CONFIG_MACH_SUN8I)	+= clock_sun6i.o
 endif
 obj-$(CONFIG_MACH_SUN9I)	+= clock_sun9i.o gtbus_sun9i.o
 obj-$(CONFIG_SUN50I_GEN_H6)	+= clock_sun50i_h6.o
+ifdef CONFIG_MACH_SUN8I_T153
+obj-y				+= clock_sun8i_t153.o
+else
 obj-$(CONFIG_SUNXI_GEN_NCAT2)	+= clock_sun50i_h6.o
+endif
 ifndef CONFIG_ARM64
 ifndef CONFIG_SYS_ARCH_TIMER
 obj-y	+= timer.o
