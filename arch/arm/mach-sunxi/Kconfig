@@ -62,7 +62,12 @@ config DRAM_SUN55I_A523
 	help
 	  Select this DRAM controller driver for A523/T527 SoCs.
 
-if DRAM_SUN50I_H616 || DRAM_SUN50I_A133 || DRAM_SUN55I_A523
+config DRAM_SUN8I_T153
+	bool
+	help
+	  Select this DRAM controller driver for Allwinner T153 SoCs.
+
+if DRAM_SUN50I_H616 || DRAM_SUN50I_A133 || DRAM_SUN55I_A523 || DRAM_SUN8I_T153
 config DRAM_SUNXI_DX_ODT
 	hex "DRAM DX ODT parameter"
 	help
@@ -86,9 +91,72 @@ config DRAM_SUNXI_ODT_EN
 
 config DRAM_SUNXI_PARA0
 	hex "DRAM PARA0 parameter"
-	depends on DRAM_SUN50I_A133
+	depends on DRAM_SUN50I_A133 || DRAM_SUN8I_T153
 	help
 	  PARA0 value from vendor DRAM settings.
+
+config DRAM_SUNXI_PARA1
+	hex "DRAM PARA1 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  PARA1 value encoding DRAM geometry (columns, rows, banks, bank groups).
+
+config DRAM_SUNXI_PARA2
+	hex "DRAM PARA2 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  PARA2 value encoding bus width and rank configuration.
+
+config DRAM_SUNXI_MR0
+	hex "DRAM MR0 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  DDR4 Mode Register 0 (MR0) value from vendor DRAM settings.
+
+config DRAM_SUNXI_MR1
+	hex "DRAM MR1 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  DDR4 Mode Register 1 (MR1) value from vendor DRAM settings.
+
+config DRAM_SUNXI_MR2
+	hex "DRAM MR2 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  DDR4 Mode Register 2 (MR2) value from vendor DRAM settings.
+
+config DRAM_SUNXI_MR3
+	hex "DRAM MR3 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  DDR4 Mode Register 3 (MR3) value from vendor DRAM settings.
+
+config DRAM_SUNXI_MR4
+	hex "DRAM MR4 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  DDR4 Mode Register 4 (MR4) value from vendor DRAM settings.
+
+config DRAM_SUNXI_MR5
+	hex "DRAM MR5 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  DDR4 Mode Register 5 (MR5) value from vendor DRAM settings.
+
+config DRAM_SUNXI_MR6
+	hex "DRAM MR6 parameter"
+	depends on DRAM_SUN8I_T153
+	default 0x0
+	help
+	  DDR4 Mode Register 6 (MR6) value from vendor DRAM settings.
 
 config DRAM_SUNXI_MR11
 	hex "DRAM MR11 parameter"
@@ -174,14 +242,14 @@ config DRAM_SUNXI_TPR12
 
 config DRAM_SUNXI_TPR13
 	hex "DRAM TPR13 parameter"
-	depends on DRAM_SUN50I_A133
+	depends on DRAM_SUN50I_A133 || DRAM_SUN8I_T153
 	default 0x0
 	help
 	  TPR13 value from vendor DRAM settings.
 
 config DRAM_SUNXI_TPR14
 	hex "DRAM TPR14 parameter"
-	depends on DRAM_SUN50I_A133 || MACH_SUN55I_A523
+	depends on DRAM_SUN50I_A133 || MACH_SUN55I_A523 || DRAM_SUN8I_T153
 	default 0x48484848
 	help
 	  TPR14 value from vendor DRAM settings.
@@ -497,6 +565,7 @@ config MACH_SUN8I_T153
 	select SYS_ARCH_TIMER
 	select SUNXI_GEN_NCAT2
 	select SUNXI_V3_PINCTRL
+	select DRAM_SUN8I_T153
 	select MMC_SUNXI_HAS_NEW_MODE
 	imply OF_UPSTREAM
 	help
@@ -635,6 +704,7 @@ config SUNXI_DRAM_DDR4
 choice
 	prompt "DRAM Type and Timing"
 	default SUNXI_DRAM_A523_LPDDR4 if MACH_SUN55I_A523
+	default SUNXI_DRAM_T153_DDR4 if MACH_SUN8I_T153
 	default SUNXI_DRAM_DDR3_1333 if !MACH_SUN8I_V3S
 	default SUNXI_DRAM_DDR2_V3S if MACH_SUN8I_V3S
 
@@ -733,6 +803,14 @@ config SUNXI_DRAM_A523_LPDDR4
 	help
 	  This option is the LPDDR4 timing used by the stock boot0 by
 	  Allwinner.
+
+config SUNXI_DRAM_T153_DDR4
+	bool "DDR4 DRAM chips on the T153 DRAM controller"
+	select SUNXI_DRAM_DDR4
+	depends on DRAM_SUN8I_T153
+	help
+	  This option enables DDR4 support on the Allwinner T153 DRAM
+	  controller.
 endchoice
 endif
 
