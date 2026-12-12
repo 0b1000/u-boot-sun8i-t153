@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+
+#include "sunxi-u-boot.dtsi"
+
+/ {
+	soc {
+		bootph-all;
+	};
+};
+
+&osc24M {
+	bootph-all;
+};
+
+&rtc {
+	bootph-all;
+};
+
+&ccu {
+	bootph-all;
+};
+
+&pio {
+	bootph-all;
+};
+
+&uart0_pb_pins {
+	bootph-all;
+};
+
+&uart0 {
+	bootph-all;
+};
+
+/* U-Boot's spi-sunxi driver only supports 1-bit SPI mode */
+&spi0 {
+	flash@0 {
+		spi-max-frequency = <50000000>;
+		/delete-property/ spi-rx-bus-width;
+		/delete-property/ spi-tx-bus-width;
+	};
+};

@@ -641,3 +641,12 @@ M:	Yu-Tung Chang <mtwget@gmail.com>
 S:	Maintained
 F:	configs/zeropi_defconfig
 F:	arch/arm/dts/sun8i-h3-zeropi.dts
+
+ALIENTEK ATK-DLT153S-NAND BOARD
+M:	0b1000 <14858335+0b1000@users.noreply.github.com>
+S:	Maintained
+F:	arch/arm/dts/sun8i-t153-atk-dlt153s-nand-u-boot.dtsi
+F:	configs/sun8i-t153-atk-dlt153s-nand_defconfig
+F:	dts/upstream/src/arm/allwinner/sun8i-t153.dtsi
+F:	dts/upstream/src/arm/allwinner/sun8i-t153-atk-dlt153s-nand.dts
+F:	dts/upstream/src/arm/allwinner/sun8i-t153-atk-dlt153s-nand-rgb-7-600p.dtso
