@@ -23,6 +23,10 @@
 #else
 #define CFG_SYS_NS16550_CLK		24000000
 #endif
+
+#ifdef CONFIG_MACH_SUN8I_T153
+#define CFG_SYS_HZ_CLOCK		24000000
+#endif
 #if !CONFIG_IS_ENABLED(DM_SERIAL)
 #include <asm/arch/serial.h>
 # define CFG_SYS_NS16550_COM1		SUNXI_UART0_BASE
