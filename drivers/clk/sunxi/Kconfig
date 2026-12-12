@@ -87,6 +87,13 @@ config CLK_SUN8I_H3
 	  This enables common clock driver support for platforms based
 	  on Allwinner H3/H5 SoC.
 
+config CLK_SUN8I_T153
+	bool "Clock driver for Allwinner T153"
+	default MACH_SUN8I_T153
+	help
+	  This enables common clock driver support for platforms based
+	  on Allwinner T153 SoC.
+
 config CLK_SUN20I_D1
 	bool "Clock driver for Allwinner D1"
 	default MACH_SUN8I_R528

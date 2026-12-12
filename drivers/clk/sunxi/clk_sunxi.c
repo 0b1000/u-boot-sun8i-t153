@@ -120,6 +120,7 @@ extern const struct ccu_desc a83t_ccu_desc;
 extern const struct ccu_desc d1_ccu_desc;
 extern const struct ccu_desc f1c100s_ccu_desc;
 extern const struct ccu_desc h3_ccu_desc;
+extern const struct ccu_desc t153_ccu_desc;
 extern const struct ccu_desc h6_ccu_desc;
 extern const struct ccu_desc h616_ccu_desc;
 extern const struct ccu_desc a100_ccu_desc;
@@ -165,6 +166,10 @@ static const struct udevice_id sunxi_clk_ids[] = {
 #ifdef CONFIG_CLK_SUN8I_H3
 	{ .compatible = "allwinner,sun8i-h3-ccu",
 	  .data = (ulong)&h3_ccu_desc },
+#endif
+#ifdef CONFIG_CLK_SUN8I_T153
+	{ .compatible = "allwinner,sun8i-t153-ccu",
+	  .data = (ulong)&t153_ccu_desc },
 #endif
 #ifdef CONFIG_CLK_SUN6I_A31_R
 	{ .compatible = "allwinner,sun8i-h3-r-ccu",
