@@ -41,6 +41,7 @@ properties:
   compatible:
     enum:
       - allwinner,sun8i-r40-tcon-top
+      - allwinner,sun8i-t153-tcon-top
       - allwinner,sun20i-d1-tcon-top
       - allwinner,sun50i-h6-tcon-top
 
@@ -99,8 +100,6 @@ properties:
     required:
       - port@0
       - port@1
-      - port@4
-      - port@5
 
 required:
   - "#clock-cells"
@@ -151,6 +150,42 @@ allOf:
           required:
             - port@2
             - port@3
+
+  - if:
+      not:
+        properties:
+          compatible:
+            contains:
+              const: allwinner,sun8i-t153-tcon-top
+
+    then:
+      properties:
+        ports:
+          required:
+            - port@4
+            - port@5
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun8i-t153-tcon-top
+
+    then:
+      properties:
+        clocks:
+          items:
+            - description: The TCON TOP interface clock
+            - description: The TCON TOP MIPI DSI clock
+
+        clock-names:
+          items:
+            - const: bus
+            - const: dsi
+
+        clock-output-names:
+          items:
+            - description: DSI output clock name
 
   - if:
       properties:

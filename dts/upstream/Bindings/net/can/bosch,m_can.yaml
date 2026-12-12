@@ -13,10 +13,46 @@ maintainers:
 
 allOf:
   - $ref: can-controller.yaml#
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun8i-t153-can
+    then:
+      properties:
+        clocks:
+          minItems: 3
+          maxItems: 3
+        clock-names:
+          minItems: 3
+          maxItems: 3
+        resets:
+          minItems: 2
+          maxItems: 2
+        reset-names:
+          items:
+            - const: can
+            - const: sys
+      required:
+        - resets
+        - reset-names
+    else:
+      properties:
+        clocks:
+          maxItems: 2
+        clock-names:
+          maxItems: 2
+        resets:
+          maxItems: 1
+        reset-names: false
 
 properties:
   compatible:
-    const: bosch,m_can
+    oneOf:
+      - const: bosch,m_can
+      - items:
+          - const: allwinner,sun8i-t153-can
+          - const: bosch,m_can
 
   reg:
     items:
@@ -41,17 +77,26 @@ properties:
     minItems: 1
 
   clocks:
+    minItems: 2
     items:
       - description: peripheral clock
       - description: bus clock
+      - description: MBUS clock
 
   clock-names:
+    minItems: 2
     items:
       - const: hclk
       - const: cclk
+      - const: mbus
 
   resets:
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
+
+  reset-names:
+    minItems: 1
+    maxItems: 2
 
   bosch,mram-cfg:
     description: |

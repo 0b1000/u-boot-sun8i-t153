@@ -48,6 +48,7 @@ properties:
           - const: allwinner,sun50i-a64-mmc
       - items:
           - enum:
+              - allwinner,sun8i-t153-emmc
               - allwinner,sun20i-d1-emmc
               - allwinner,sun50i-h616-emmc
               - allwinner,sun55i-a523-emmc
@@ -56,7 +57,9 @@ properties:
           - const: allwinner,sun50i-h616-mmc
           - const: allwinner,sun50i-a100-mmc
       - items:
-          - const: allwinner,sun55i-a523-mmc
+          - enum:
+              - allwinner,sun8i-t153-mmc
+              - allwinner,sun55i-a523-mmc
           - const: allwinner,sun20i-d1-mmc
 
   reg:

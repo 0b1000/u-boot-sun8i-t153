@@ -32,9 +32,11 @@ properties:
               - allwinner,sun50i-h6-msgbox
           - const: allwinner,sun6i-a31-msgbox
       - const: allwinner,sun6i-a31-msgbox
+      - const: allwinner,sun8i-t153-msgbox
 
   reg:
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
 
   clocks:
     maxItems: 1
@@ -60,6 +62,23 @@ required:
   - '#mbox-cells'
 
 additionalProperties: false
+
+allOf:
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun8i-t153-msgbox
+    then:
+      properties:
+        reg:
+          items:
+            - description: Local processor message box registers
+            - description: Remote processor message box registers
+    else:
+      properties:
+        reg:
+          maxItems: 1
 
 examples:
   - |
