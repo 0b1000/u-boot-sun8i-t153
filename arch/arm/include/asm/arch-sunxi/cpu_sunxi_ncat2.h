@@ -7,7 +7,11 @@
 #ifndef _SUNXI_CPU_SUNXI_NCAT2_H
 #define _SUNXI_CPU_SUNXI_NCAT2_H
 
+#ifdef CONFIG_MACH_SUN8I_T153
+#define SUNXI_CCM_BASE			0x02002000
+#else
 #define SUNXI_CCM_BASE			0x02001000
+#endif
 #define SUNXI_TIMER_BASE		0x02050000
 
 #define SUNXI_TWI0_BASE			0x02502000
@@ -19,7 +23,11 @@
 /* SID address space starts at 0x03006000, but e-fuse is at offset 0x200 */
 #define SUNXI_SIDC_BASE			0x03006000
 #define SUNXI_SID_BASE			0x03006200
+#ifdef CONFIG_MACH_SUN8I_T153
+#define SUNXI_GIC400_BASE		0x03400000
+#else
 #define SUNXI_GIC400_BASE		0x03020000
+#endif
 
 #ifdef CONFIG_MACH_SUN55I_A523
 #define SUNXI_DRAM_COM_BASE		0x03120000

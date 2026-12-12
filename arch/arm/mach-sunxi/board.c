@@ -262,6 +262,9 @@ static int sunxi_get_boot_source(void)
 	struct boot_file_head *egon_head = (void *)SPL_ADDR;
 	struct toc0_main_info *toc0_info = (void *)SPL_ADDR;
 
+	if (!IS_ENABLED(CONFIG_SPL))
+		return SUNXI_INVALID_BOOT_SOURCE;
+
 	/*
 	 * On the ARMv5 SoCs, the SPL header in SRAM is overwritten by the
 	 * exception vectors in U-Boot proper, so we won't find any
@@ -511,6 +514,14 @@ void reset_cpu(void)
 	static const void *wdog = (void *)SUNXI_TIMER_BASE;
 
 	writel(WDT_CTRL_KEY | WDT_CTRL_RESTART, wdog + WDT_SRST_REG);
+	while (1)
+		;
+#elif defined(CONFIG_MACH_SUN8I_T153)
+	static const void *wdog = (void *)SUNXI_TIMER_BASE;
+
+	writel(SUN8I_T153_WDT_KEY | BIT(0), wdog + SUN8I_T153_WDT_SRST_REG);
+	writel(SUN8I_T153_WDT_KEY | BIT(0), wdog + SUN8I_T153_WDT_CFG_REG);
+	writel(SUN8I_T153_WDT_KEY | 0x11, wdog + SUN8I_T153_WDT_MODE_REG);
 	while (1)
 		;
 #elif defined(CONFIG_SUNXI_GEN_SUN6I) || defined(CONFIG_SUN50I_GEN_H6) || defined(CONFIG_SUNXI_GEN_NCAT2)

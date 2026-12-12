@@ -14,6 +14,13 @@
 
 #define WDT_SRST_REG		0x08
 
+#ifdef CONFIG_MACH_SUN8I_T153
+#define SUN8I_T153_WDT_KEY		(0x16aa << 16)
+#define SUN8I_T153_WDT_SRST_REG		WDT_SRST_REG
+#define SUN8I_T153_WDT_CFG_REG		0x10
+#define SUN8I_T153_WDT_MODE_REG		0x14
+#endif
+
 #if defined(CONFIG_MACH_SUN4I) || \
     defined(CONFIG_MACH_SUN5I) || \
     defined(CONFIG_MACH_SUN7I) || \

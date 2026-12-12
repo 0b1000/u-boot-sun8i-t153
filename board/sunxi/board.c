@@ -243,7 +243,12 @@ int board_init(void)
 static struct boot_file_head * get_spl_header(uint8_t req_version)
 {
 	struct boot_file_head *spl = (void *)(ulong)SPL_ADDR;
-	uint8_t spl_header_version = spl->spl_signature[3];
+	u8 spl_header_version;
+
+	if (!IS_ENABLED(CONFIG_SPL))
+		return INVALID_SPL_HEADER;
+
+	spl_header_version = spl->spl_signature[3];
 
 	/* Is there really the SPL header (still) there? */
 	if (memcmp(spl->spl_signature, SPL_SIGNATURE, 3) != 0)
