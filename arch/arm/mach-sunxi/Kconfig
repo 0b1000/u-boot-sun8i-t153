@@ -562,6 +562,10 @@ config MACH_SUN8I_R528
 config MACH_SUN8I_T153
 	bool "sun8i (Allwinner T153)"
 	select CPU_V7A
+	select CPU_V7_HAS_NONSEC
+	select CPU_V7_HAS_VIRT
+	select ARCH_SUPPORT_PSCI
+	select SPL_ARMV7_SET_CORTEX_SMPEN
 	select SYS_ARCH_TIMER
 	select SUNXI_GEN_NCAT2
 	select SUNXI_V3_PINCTRL
