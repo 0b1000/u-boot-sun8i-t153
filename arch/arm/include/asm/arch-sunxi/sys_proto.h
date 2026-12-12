@@ -21,6 +21,7 @@ void sdelay(unsigned long);
  * @sp:		BROM stack pointer
  */
 void return_to_fel(uint32_t lr, uint32_t sp);
+void sunxi_enter_fel(void);
 
 /* Board / SoC level designware gmac init */
 #if !defined CONFIG_XPL_BUILD && defined CONFIG_SUN7I_GMAC

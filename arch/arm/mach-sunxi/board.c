@@ -475,8 +475,21 @@ u32 spl_mmc_boot_mode(struct mmc *mmc, const u32 boot_device)
 	return result;
 }
 
+void sunxi_enter_fel(void)
+{
+	return_to_fel(fel_stash.sp,
+		      IS_ENABLED(CONFIG_MACH_SUN8I_T153) ? 0x20 : fel_stash.lr);
+}
+
 void board_init_f(ulong dummy)
 {
+#ifdef CONFIG_MACH_SUN8I_T153
+	if (readl((void __iomem *)SUNXI_RTC_FEL_REG) == SUNXI_RTC_FEL_MAGIC) {
+		writel(0, (void __iomem *)SUNXI_RTC_FEL_REG);
+		sunxi_enter_fel();
+	}
+#endif
+
 	sunxi_sram_init();
 
 	/* Enable non-secure access to some peripherals */

@@ -11,6 +11,7 @@
  */
 
 #include <clock_legacy.h>
+#include <command.h>
 #include <dm.h>
 #include <env.h>
 #include <hang.h>
@@ -37,6 +38,7 @@
 #include <linux/types.h>
 #ifndef CONFIG_ARM64
 #include <asm/armv7.h>
+#include <asm/barriers.h>
 #endif
 #include <asm/gpio.h>
 #include <sunxi_gpio.h>
@@ -1025,3 +1027,24 @@ int board_fit_config_name_match(const char *name)
 	return ret;
 }
 #endif /* CONFIG_SPL_LOAD_FIT */
+
+#if !defined(CONFIG_XPL_BUILD) && defined(CONFIG_MACH_SUN8I_T153)
+static int do_sunxi_efex(struct cmd_tbl *cmdtp, int flag, int argc,
+			 char *const argv[])
+{
+	printf("Entering FEL (EFEX) mode...\n");
+	writel(SUNXI_RTC_FEL_MAGIC, (void __iomem *)SUNXI_RTC_FEL_REG);
+	readl((void __iomem *)SUNXI_RTC_FEL_REG);
+	dsb();
+	isb();
+	do_reset(NULL, 0, 0, NULL);
+
+	return 0;
+}
+
+U_BOOT_CMD(efex, 1, 0, do_sunxi_efex,
+	   "reboot into Allwinner BROM FEL (EFEX) mode", "");
+
+U_BOOT_CMD(fel, 1, 0, do_sunxi_efex,
+	   "reboot into Allwinner BROM FEL (EFEX) mode", "");
+#endif

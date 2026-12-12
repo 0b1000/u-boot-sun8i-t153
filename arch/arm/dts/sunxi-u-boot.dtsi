@@ -115,7 +115,7 @@
 #endif
 #if CONFIG_SUNXI_SCP_BASE
 					loadables = "scp", "uboot";
-#else
+#elif CONFIG_SUNXI_BL31_BASE
 					loadables = "uboot";
 #endif
 					fdt = "fdt-SEQ";
