@@ -64,6 +64,24 @@ static int sunxi_clk_disable(struct clk *clk)
 	return sunxi_set_gate(clk, false);
 }
 
+#ifdef CONFIG_CLK_SUN8I_T153
+static ulong sunxi_clk_set_rate(struct clk *clk, ulong rate)
+{
+	struct ccu_plat *plat = dev_get_plat(clk->dev);
+
+	if (plat->desc->set_rate)
+		return plat->desc->set_rate(plat, clk->id, rate);
+
+	return -ENOSYS;
+}
+
+static const struct clk_ops sunxi_clk_rate_ops = {
+	.enable = sunxi_clk_enable,
+	.disable = sunxi_clk_disable,
+	.set_rate = sunxi_clk_set_rate,
+};
+#endif
+
 static const struct clk_ops sunxi_clk_ops = {
 	.enable = sunxi_clk_enable,
 	.disable = sunxi_clk_disable,
@@ -130,6 +148,14 @@ extern const struct ccu_desc v3s_ccu_desc;
 extern const struct ccu_desc a523_ccu_desc;
 extern const struct ccu_desc a523_r_ccu_desc;
 
+#ifdef CONFIG_CLK_SUN8I_T153
+static const struct udevice_id sunxi_clk_rate_ids[] = {
+	{ .compatible = "allwinner,sun8i-t153-ccu",
+	  .data = (ulong)&t153_ccu_desc },
+	{ }
+};
+#endif
+
 static const struct udevice_id sunxi_clk_ids[] = {
 #ifdef CONFIG_CLK_SUN4I_A10
 	{ .compatible = "allwinner,sun4i-a10-ccu",
@@ -166,10 +192,6 @@ static const struct udevice_id sunxi_clk_ids[] = {
 #ifdef CONFIG_CLK_SUN8I_H3
 	{ .compatible = "allwinner,sun8i-h3-ccu",
 	  .data = (ulong)&h3_ccu_desc },
-#endif
-#ifdef CONFIG_CLK_SUN8I_T153
-	{ .compatible = "allwinner,sun8i-t153-ccu",
-	  .data = (ulong)&t153_ccu_desc },
 #endif
 #ifdef CONFIG_CLK_SUN6I_A31_R
 	{ .compatible = "allwinner,sun8i-h3-r-ccu",
@@ -252,3 +274,16 @@ U_BOOT_DRIVER(sunxi_clk) = {
 	.plat_auto	= sizeof(struct ccu_plat),
 	.ops		= &sunxi_clk_ops,
 };
+
+#ifdef CONFIG_CLK_SUN8I_T153
+U_BOOT_DRIVER(sunxi_clk_rate) = {
+	.name		= "sunxi_clk_rate",
+	.id		= UCLASS_CLK,
+	.of_match	= sunxi_clk_rate_ids,
+	.bind		= sunxi_clk_bind,
+	.probe		= sunxi_clk_probe,
+	.of_to_plat	= sunxi_clk_of_to_plat,
+	.plat_auto	= sizeof(struct ccu_plat),
+	.ops		= &sunxi_clk_rate_ops,
+};
+#endif

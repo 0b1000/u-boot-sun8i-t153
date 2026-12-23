@@ -62,19 +62,6 @@ struct ccu_reset {
 }
 
 /**
- * struct ccu_desc - clock control unit descriptor
- *
- * @gates:	clock gates
- * @resets:	reset unit
- */
-struct ccu_desc {
-	const struct ccu_clk_gate *gates;
-	const struct ccu_reset *resets;
-	u8 num_gates;
-	u8 num_resets;
-};
-
-/**
  * struct ccu_plat - sunxi clock control unit platform data
  *
  * @base:	base address
@@ -83,6 +70,23 @@ struct ccu_desc {
 struct ccu_plat {
 	void *base;
 	const struct ccu_desc *desc;
+};
+
+/**
+ * struct ccu_desc - clock control unit descriptor
+ *
+ * @gates:	clock gates
+ * @resets:	reset unit
+ * @num_gates:	number of clock gates
+ * @num_resets:	number of reset controls
+ * @set_rate:	optional clock rate callback
+ */
+struct ccu_desc {
+	const struct ccu_clk_gate *gates;
+	const struct ccu_reset *resets;
+	u8 num_gates;
+	u8 num_resets;
+	ulong (*set_rate)(struct ccu_plat *plat, unsigned long id, ulong rate);
 };
 
 #endif /* _CLK_SUNXI_H */

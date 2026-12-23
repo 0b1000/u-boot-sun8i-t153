@@ -3,11 +3,13 @@
  * Copyright (C) 2024 Allwinner Technology Co., Ltd.
  */
 
+#include <asm/io.h>
 #include <clk-uclass.h>
 #include <dm.h>
 #include <errno.h>
 #include <clk/sunxi.h>
 #include <linux/bitops.h>
+#include <linux/kernel.h>
 
 #include <dt-bindings/clock/sun8i-t153-ccu.h>
 #include <dt-bindings/reset/sun8i-t153-ccu.h>
@@ -118,9 +120,37 @@ static struct ccu_reset t153_resets[] = {
 	[RST_BUS_GMAC1_AHB]		= RESET(0x141c, BIT(16)),
 };
 
+static ulong t153_ccu_set_rate(struct ccu_plat *plat, unsigned long id,
+			       ulong rate)
+{
+	u32 off, div;
+
+	switch (id) {
+	case CLK_GMAC0_PHY:
+		off = 0x1400;
+		break;
+	case CLK_GMAC1_PHY:
+		off = 0x1410;
+		break;
+	default:
+		return -ENOSYS;
+	}
+
+	if (!rate)
+		return -EINVAL;
+
+	/* Both GMAC PHY clocks are divided from fixed pll-peri0-150m. */
+	div = DIV_ROUND_UP(150000000UL, rate);
+	div = clamp_val(div, 1U, 32U);
+	clrsetbits_le32(plat->base + off, GENMASK(4, 0), div - 1);
+
+	return 150000000UL / div;
+}
+
 const struct ccu_desc t153_ccu_desc = {
 	.gates = t153_gates,
 	.resets = t153_resets,
 	.num_gates = ARRAY_SIZE(t153_gates),
 	.num_resets = ARRAY_SIZE(t153_resets),
+	.set_rate = t153_ccu_set_rate,
 };
