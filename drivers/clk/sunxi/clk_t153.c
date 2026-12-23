@@ -3,11 +3,13 @@
  * Copyright (C) 2024 Allwinner Technology Co., Ltd.
  */
 
+#include <asm/io.h>
 #include <clk-uclass.h>
 #include <dm.h>
 #include <errno.h>
 #include <clk/sunxi.h>
 #include <linux/bitops.h>
+#include <linux/kernel.h>
 
 #include <dt-bindings/clock/sun8i-t153-ccu.h>
 #include <dt-bindings/reset/sun8i-t153-ccu.h>
@@ -118,9 +120,85 @@ static struct ccu_reset t153_resets[] = {
 	[RST_BUS_GMAC1_AHB]		= RESET(0x141c, BIT(16)),
 };
 
+static ulong t153_set_spi_rate(struct ccu_plat *plat, u32 off, ulong rate)
+{
+	u32 mux, n, m, best_n = 1, best_m = 1;
+	ulong parent_rate, target_div, best_rate = 0;
+
+	if (rate <= 24000000UL) {
+		mux = 0; /* osc24M */
+		parent_rate = 24000000UL;
+	} else {
+		mux = 3; /* pll-peri0-200m */
+		parent_rate = 200000000UL;
+	}
+
+	target_div = DIV_ROUND_UP(parent_rate, rate);
+	if (target_div >= 32UL * 32UL) {
+		best_n = 32;
+		best_m = 32;
+		best_rate = parent_rate / (32UL * 32UL);
+	} else {
+		/* Match CCU_FEATURE_DUAL_DIV: rate = (parent / N) / M. */
+		for (n = 1; n <= 32; n++) {
+			ulong cur_rate;
+
+			m = DIV_ROUND_UP(target_div, n);
+			if (m > 32)
+				continue;
+			cur_rate = parent_rate / (n * m);
+			if (cur_rate > best_rate) {
+				best_rate = cur_rate;
+				best_n = n;
+				best_m = m;
+				if (best_rate == rate)
+					break;
+			}
+		}
+	}
+
+	clrsetbits_le32(plat->base + off,
+			GENMASK(26, 24) | GENMASK(12, 8) | GENMASK(4, 0),
+			(mux << 24) | ((best_n - 1) << 8) | (best_m - 1));
+
+	return best_rate;
+}
+
+static ulong t153_ccu_set_rate(struct ccu_plat *plat, unsigned long id,
+			       ulong rate)
+{
+	u32 off, div;
+
+	switch (id) {
+	case CLK_GMAC0_PHY:
+		off = 0x1400;
+		break;
+	case CLK_GMAC1_PHY:
+		off = 0x1410;
+		break;
+	case CLK_SPI0:
+		if (!rate)
+			return -EINVAL;
+		return t153_set_spi_rate(plat, 0xf00, rate);
+	default:
+		return -ENOSYS;
+	}
+
+	if (!rate)
+		return -EINVAL;
+
+	/* Both GMAC PHY clocks are divided from fixed pll-peri0-150m. */
+	div = DIV_ROUND_UP(150000000UL, rate);
+	div = clamp_val(div, 1U, 32U);
+	clrsetbits_le32(plat->base + off, GENMASK(4, 0), div - 1);
+
+	return 150000000UL / div;
+}
+
 const struct ccu_desc t153_ccu_desc = {
 	.gates = t153_gates,
 	.resets = t153_resets,
 	.num_gates = ARRAY_SIZE(t153_gates),
 	.num_resets = ARRAY_SIZE(t153_resets),
+	.set_rate = t153_ccu_set_rate,
 };
