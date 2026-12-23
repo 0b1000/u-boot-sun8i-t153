@@ -1667,6 +1667,10 @@ static const struct udevice_id eqos_ids[] = {
 #endif
 #if IS_ENABLED(CONFIG_DWC_ETH_QOS_SUNXI)
 	{
+		.compatible = "allwinner,sun8i-t153-gmac",
+		.data = (ulong)&eqos_sun8i_t153_config
+	},
+	{
 		.compatible = "allwinner,sun55i-a523-gmac200",
 		.data = (ulong)&eqos_sunxi_config
 	},
