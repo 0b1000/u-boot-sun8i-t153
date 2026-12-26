@@ -6,6 +6,7 @@
 #include <dt-bindings/clock/sun6i-rtc.h>
 #include <dt-bindings/clock/sun8i-t153-ccu.h>
 #include <dt-bindings/clock/sun8i-t153-r-ccu.h>
+#include <dt-bindings/clock/sun8i-tcon-top.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/reset/sun8i-t153-ccu.h>
 #include <dt-bindings/reset/sun8i-t153-r-ccu.h>
@@ -436,6 +437,13 @@
 				drive-strength = <20>;
 			};
 
+			dsi0_4lane_pins: dsi0-4lane-pins {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5",
+				       "PD6", "PD7", "PD8", "PD9";
+				function = "dsi";
+				drive-strength = <30>;
+			};
+
 			gmac0_rgmii_pins: gmac0-rgmii-pins {
 				pins = "PA4", "PA5", "PA6", "PA7", "PA8", "PA9",
 				       "PA10", "PA11", "PA12", "PA13", "PA14",
@@ -532,6 +540,13 @@
 				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5",
 				       "PD6", "PD7", "PD8", "PD9";
 				function = "lvds0";
+				drive-strength = <30>;
+			};
+
+			lvds1_pins: lvds1-pins {
+				pins = "PD10", "PD11", "PD12", "PD13", "PD14",
+				       "PD15", "PD16", "PD17", "PD18", "PD19";
+				function = "lvds1";
 				drive-strength = <30>;
 			};
 
@@ -918,6 +933,19 @@
 			};
 		};
 
+		g2d: g2d@5440000 {
+			compatible = "allwinner,sun8i-t153-g2d";
+			reg = <0x05440000 0x30000>;
+			interrupts = <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_G2D_AHB>, <&ccu CLK_G2D>;
+			clock-names = "bus", "mod";
+			resets = <&ccu RST_BUS_G2D>, <&ccu RST_BUS_VIDEO_OUT0>;
+			reset-names = "g2d", "vo";
+			assigned-clocks = <&ccu CLK_G2D>;
+			assigned-clock-parents = <&ccu CLK_PLL_PERI0_600M>;
+			assigned-clock-rates = <300000000>;
+		};
+
 		tcon_top: tcon-top@5500000 {
 			compatible = "allwinner,sun8i-t153-tcon-top";
 			reg = <0x05500000 0x1000>;
@@ -925,7 +953,9 @@
 				 <&ccu CLK_TCON_LCD0>;
 			clock-names = "bus", "dsi";
 			clock-output-names = "tcon-top-dsi";
-			resets = <&ccu RST_BUS_VIDEO_OUT0>;
+			resets = <&ccu RST_BUS_VIDEO_OUT0>,
+				 <&ccu RST_BUS_VO0_REG>;
+			reset-names = "bus", "reg";
 			#clock-cells = <1>;
 			status = "disabled";
 
@@ -942,9 +972,12 @@
 				};
 
 				tcon_top_mixer0_out: port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
 					reg = <1>;
 
-					tcon_top_mixer0_out_tcon_lcd0: endpoint {
+					tcon_top_mixer0_out_tcon_lcd0: endpoint@0 {
+						reg = <0>;
 						remote-endpoint = <&tcon_lcd0_in_tcon_top_mixer0>;
 					};
 				};
@@ -978,9 +1011,54 @@
 				};
 
 				tcon_lcd0_out: port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
 					reg = <1>;
+
+					tcon_lcd0_out_dsi0: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&dsi0_in_tcon_lcd0>;
+					};
 				};
 			};
+		};
+
+		dsi0: dsi@5506000 {
+			compatible = "allwinner,sun8i-t153-mipi-dsi";
+			reg = <0x05506000 0x1000>;
+			interrupts = <GIC_SPI 91 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_MIPI_DSI0_AHB>,
+				 <&ccu CLK_MIPI_DSI0>,
+				 <&tcon_top CLK_TCON_TOP_DSI>;
+			clock-names = "bus", "mod", "top";
+			assigned-clocks = <&ccu CLK_MIPI_DSI0>;
+			assigned-clock-parents = <&ccu CLK_PLL_PERI0_150M>;
+			assigned-clock-rates = <150000000>;
+			resets = <&ccu RST_BUS_MIPI_DSI0>;
+			phys = <&dsi0_phy>;
+			phy-names = "dphy";
+			pinctrl-names = "default";
+			pinctrl-0 = <&dsi0_4lane_pins>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			port {
+				dsi0_in_tcon_lcd0: endpoint {
+					remote-endpoint = <&tcon_lcd0_out_dsi0>;
+				};
+			};
+		};
+
+		dsi0_phy: phy@5507000 {
+			compatible = "allwinner,sun8i-t153-dsi-combophy";
+			reg = <0x05507000 0x1000>;
+			clocks = <&ccu CLK_BUS_MIPI_DSI0_AHB>, <&osc24M>;
+			clock-names = "bus", "hosc";
+			resets = <&ccu RST_BUS_MIPI_DSI0>;
+			#phy-cells = <0>;
+			#clock-cells = <1>;
+			status = "disabled";
 		};
 
 		r_ccu: clock-controller@7010000 {

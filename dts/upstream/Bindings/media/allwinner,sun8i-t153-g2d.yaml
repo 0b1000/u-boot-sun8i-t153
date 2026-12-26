@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/allwinner,sun8i-t153-g2d.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner T153 2D Graphics Accelerator (G2D)
+
+maintainers:
+  - Chen-Yu Tsai <wens@csie.org>
+  - Maxime Ripard <mripard@kernel.org>
+
+description: |
+  The Allwinner T153 (sun8i-t153) SoC integrates a G2D 2D graphics
+  accelerator supporting rotation, flipping, scaling, color-space
+  conversion, and blending via a register command queue (RCQ).
+
+properties:
+  compatible:
+    const: allwinner,sun8i-t153-g2d
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: Bus interface clock
+      - description: Module clock
+
+  clock-names:
+    items:
+      - const: bus
+      - const: mod
+
+  resets:
+    items:
+      - description: G2D module reset
+      - description: Shared video output subsystem reset
+
+  reset-names:
+    items:
+      - const: g2d
+      - const: vo
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - clock-names
+  - resets
+  - reset-names
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/sun8i-t153-ccu.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+    #include <dt-bindings/reset/sun8i-t153-ccu.h>
+
+    g2d@5440000 {
+        compatible = "allwinner,sun8i-t153-g2d";
+        reg = <0x05440000 0x30000>;
+        interrupts = <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&ccu CLK_BUS_G2D_AHB>, <&ccu CLK_G2D>;
+        clock-names = "bus", "mod";
+        resets = <&ccu RST_BUS_G2D>, <&ccu RST_BUS_VIDEO_OUT0>;
+        reset-names = "g2d", "vo";
+    };

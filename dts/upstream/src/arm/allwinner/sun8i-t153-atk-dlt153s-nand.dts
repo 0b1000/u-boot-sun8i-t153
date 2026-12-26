@@ -84,6 +84,15 @@
 			reg = <0x42144000 0x2bc000>;
 			no-map;
 		};
+
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x04000000>;
+			alignment = <0x00200000>;
+			alloc-ranges = <0x48000000 0x10000000>;
+			linux,cma-default;
+		};
 	};
 
 	sound {
@@ -116,6 +125,10 @@
 
 &can1 {
 	status = "okay";
+};
+
+&dsi0 {
+	vcc-dsi-supply = <&reg_vcc3v3>;
 };
 
 &e907_rproc {

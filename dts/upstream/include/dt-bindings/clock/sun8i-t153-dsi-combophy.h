@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: (GPL-2.0-only OR MIT) */
+/*
+ * Copyright (C) 2026 Allwinner Technology Co., Ltd.
+ */
+
+#ifndef _DT_BINDINGS_CLK_SUN8I_T153_DSI_COMBOPHY_H_
+#define _DT_BINDINGS_CLK_SUN8I_T153_DSI_COMBOPHY_H_
+
+#define SUN8I_T153_DISPLL		0
+#define SUN8I_T153_DISPLL_DSI_LS	1
+#define SUN8I_T153_DISPLL_DSI_HS	2
+#define SUN8I_T153_DISPLL_LVDS_RGB	3
+
+#endif /* _DT_BINDINGS_CLK_SUN8I_T153_DSI_COMBOPHY_H_ */

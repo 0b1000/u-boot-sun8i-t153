@@ -88,7 +88,8 @@
 };
 
 &tcon_lcd0_out {
-	tcon_lcd0_out_rgb: endpoint {
+	tcon_lcd0_out_rgb: endpoint@0 {
+		reg = <0>;
 		remote-endpoint = <&panel_in>;
 	};
 };
