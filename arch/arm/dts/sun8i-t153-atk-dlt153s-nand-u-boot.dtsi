@@ -32,11 +32,9 @@
 	bootph-all;
 };
 
-/* U-Boot's spi-sunxi driver only supports 1-bit SPI mode */
+/* U-Boot's spi-sunxi driver supports 4-bit RX but only 1-bit TX */
 &spi0 {
 	flash@0 {
-		spi-max-frequency = <50000000>;
-		/delete-property/ spi-rx-bus-width;
 		/delete-property/ spi-tx-bus-width;
 	};
 };
