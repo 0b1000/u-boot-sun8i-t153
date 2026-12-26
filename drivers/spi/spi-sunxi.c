@@ -19,9 +19,12 @@
  */
 
 #include <clk.h>
+#include <div64.h>
 #include <dm.h>
 #include <log.h>
 #include <spi.h>
+#include <spi-mem.h>
+#include <time.h>
 #include <errno.h>
 #include <fdt_support.h>
 #include <reset.h>
@@ -33,6 +36,7 @@
 #include <asm/io.h>
 
 #include <linux/iopoll.h>
+#include <linux/time.h>
 
 /* sun4i spi registers */
 #define SUN4I_RXDATA_REG		0x00
@@ -46,6 +50,8 @@
 /* sun6i spi registers */
 #define SUN6I_GBL_CTL_REG		0x04
 #define SUN6I_TFR_CTL_REG		0x08
+#define SUN6I_INT_CTL_REG		0x10
+#define SUN6I_INT_STA_REG		0x14
 #define SUN6I_FIFO_CTL_REG		0x18
 #define SUN6I_FIFO_STA_REG		0x1c
 #define SUN6I_CLK_CTL_REG		0x24
@@ -54,6 +60,15 @@
 #define SUN6I_BURST_CTL_REG		0x38
 #define SUN6I_TXDATA_REG		0x200
 #define SUN6I_RXDATA_REG		0x300
+
+#define SUN6I_GBL_CTL_MODE_SEL		BIT(2)
+#define SUN6I_TFR_CTL_DHB		BIT(8)
+#define SUN6I_TFR_CTL_SDC1		BIT(15)
+#define SUN6I_INT_CTL_TC		BIT(12)
+#define SUN6I_FIFO_STA_TF_CNT_SHIFT	16
+#define SUN6I_BURST_CTL_STC_MASK	GENMASK(23, 0)
+#define SUN6I_BURST_CTL_DRM		BIT(28)
+#define SUN6I_BURST_CTL_QUAD_EN		BIT(29)
 
 /* sun spi bits */
 #define SUN4I_CTL_ENABLE		BIT(0)
@@ -124,9 +139,12 @@ struct sun4i_spi_variant {
 	const unsigned long *regs;
 	const u32 *bits;
 	u32 fifo_depth;
+	u32 max_rate;
 	bool has_soft_reset;
 	bool has_burst_ctl;
 	bool has_clk_ctl;
+	bool has_new_sample_mode;
+	bool has_mem_ops;
 };
 
 struct sun4i_spi_plat {
@@ -141,6 +159,8 @@ struct sun4i_spi_priv {
 	u32 base;
 	u32 freq;
 	u32 mode;
+	u32 cur_speed_hz;
+	u32 cur_eff_speed_hz;
 
 	const u8 *tx_buf;
 	u8 *rx_buf;
@@ -227,6 +247,98 @@ err_ahb:
 	return ret;
 }
 
+static inline void sun4i_spi_read_fifo(void __iomem *rxd, u8 *buf, u32 len)
+{
+	if (IS_ALIGNED((unsigned long)buf, 4) && len >= 4) {
+		u32 words = len / 4;
+
+		readsl(rxd, buf, words);
+		buf += words * 4;
+		len -= words * 4;
+	}
+	if (len)
+		readsb(rxd, buf, len);
+}
+
+static inline void sun4i_spi_write_fifo(void __iomem *txd, const u8 *buf,
+					u32 len)
+{
+	if (IS_ALIGNED((unsigned long)buf, 4) && len >= 4) {
+		u32 words = len / 4;
+
+		writesl(txd, buf, words);
+		buf += words * 4;
+		len -= words * 4;
+	}
+	if (len)
+		writesb(txd, buf, len);
+}
+
+static int sun4i_spi_reset_fifo(struct sun4i_spi_priv *priv)
+{
+	void __iomem *fcr = (void __iomem *)(uintptr_t)SPI_REG(priv, SPI_FCR);
+	u32 rst = SPI_BIT(priv, SPI_FCR_RF_RST) | SPI_BIT(priv, SPI_FCR_TF_RST);
+	u32 val;
+
+	setbits_le32(fcr, rst);
+	return readl_poll_timeout(fcr, val, !(rst & val), 1000);
+}
+
+static void sun4i_spi_apply_mode(struct sun4i_spi_priv *priv)
+{
+	u32 reg = readl(SPI_REG(priv, SPI_TCR));
+
+	reg &= ~(SPI_BIT(priv, SPI_TCR_CPOL) | SPI_BIT(priv, SPI_TCR_CPHA));
+
+	if (priv->mode & SPI_CPOL)
+		reg |= SPI_BIT(priv, SPI_TCR_CPOL);
+
+	if (priv->mode & SPI_CPHA)
+		reg |= SPI_BIT(priv, SPI_TCR_CPHA);
+
+	writel(reg, SPI_REG(priv, SPI_TCR));
+}
+
+static int sun4i_spi_apply_speed_t153(struct udevice *bus, u32 speed_hz,
+				      u32 *eff_speed)
+{
+	struct sun4i_spi_priv *priv = dev_get_priv(bus);
+	ulong rate;
+	u32 reg;
+
+	if (!speed_hz)
+		return -EINVAL;
+
+	if (speed_hz != priv->cur_speed_hz) {
+		rate = clk_set_rate(&priv->clk_mod, speed_hz);
+		if (IS_ERR_VALUE(rate))
+			return (int)rate;
+		if (!rate)
+			return -EINVAL;
+
+		priv->cur_speed_hz = speed_hz;
+		priv->cur_eff_speed_hz = rate;
+
+		/*
+		 * New sample mode timing (GBL_CTL MODE_SEL=1):
+		 * - 0 cycle delay   : CLK <  60 MHz -> SDM=1, SDC=0, SDC1=0
+		 * - 0.5 cycle delay : CLK >= 60 MHz -> SDM=0, SDC=0, SDC1=0
+		 */
+		reg = readl(SPI_REG(priv, SPI_TCR));
+		reg &= ~(SPI_BIT(priv, SPI_TCR_SDM) |
+			 SPI_BIT(priv, SPI_TCR_SDC) |
+			 SUN6I_TFR_CTL_SDC1);
+		if (priv->cur_eff_speed_hz < 60000000)
+			reg |= SPI_BIT(priv, SPI_TCR_SDM);
+		writel(reg, SPI_REG(priv, SPI_TCR));
+	}
+
+	if (eff_speed)
+		*eff_speed = priv->cur_eff_speed_hz;
+
+	return 0;
+}
+
 static void sun4i_spi_set_speed_mode(struct udevice *dev)
 {
 	struct sun4i_spi_priv *priv = dev_get_priv(dev);
@@ -278,22 +390,60 @@ static void sun4i_spi_set_speed_mode(struct udevice *dev)
 
 	writel(reg, SPI_REG(priv, SPI_CCR));
 
-	reg = readl(SPI_REG(priv, SPI_TCR));
-	reg &= ~(SPI_BIT(priv, SPI_TCR_CPOL) | SPI_BIT(priv, SPI_TCR_CPHA));
+	sun4i_spi_apply_mode(priv);
+}
 
-	if (priv->mode & SPI_CPOL)
-		reg |= SPI_BIT(priv, SPI_TCR_CPOL);
+static int sun4i_spi_init_hw(struct udevice *bus)
+{
+	struct sun4i_spi_priv *priv = dev_get_priv(bus);
+	u32 srst = SPI_BIT(priv, SPI_GCR_SRST);
+	u32 val;
+	int ret;
 
-	if (priv->mode & SPI_CPHA)
-		reg |= SPI_BIT(priv, SPI_TCR_CPHA);
+	ret = sun4i_spi_set_clock(bus, true);
+	if (ret)
+		return ret;
 
-	writel(reg, SPI_REG(priv, SPI_TCR));
+	if (priv->variant->has_soft_reset) {
+		void __iomem *gcr = (void __iomem *)(uintptr_t)
+				    SPI_REG(priv, SPI_GCR);
+
+		setbits_le32(gcr, srst);
+		ret = readl_poll_timeout(gcr, val, !(val & srst), 1000);
+		if (ret) {
+			sun4i_spi_set_clock(bus, false);
+			return ret;
+		}
+	}
+
+	writel(SUN4I_CTL_ENABLE | SUN4I_CTL_MASTER |
+	       SPI_BIT(priv, SPI_GCR_TP) | SUN6I_GBL_CTL_MODE_SEL,
+	       SPI_REG(priv, SPI_GCR));
+	writel(SPI_BIT(priv, SPI_TCR_CS_MANUAL) |
+	       SPI_BIT(priv, SPI_TCR_CS_ACTIVE_LOW) |
+	       SPI_BIT(priv, SPI_TCR_CS_LEVEL),
+	       SPI_REG(priv, SPI_TCR));
+	priv->cur_speed_hz = 0;
+	priv->cur_eff_speed_hz = 0;
+
+	return 0;
 }
 
 static int sun4i_spi_claim_bus(struct udevice *dev)
 {
 	struct sun4i_spi_priv *priv = dev_get_priv(dev->parent);
 	int ret;
+
+	if (priv->variant->has_new_sample_mode) {
+		setbits_le32(SPI_REG(priv, SPI_TCR),
+			     SPI_BIT(priv, SPI_TCR_CS_MANUAL) |
+			     SPI_BIT(priv, SPI_TCR_CS_ACTIVE_LOW));
+		sun4i_spi_apply_mode(priv);
+		if (priv->freq)
+			return sun4i_spi_apply_speed_t153(dev->parent,
+							  priv->freq, NULL);
+		return 0;
+	}
 
 	ret = sun4i_spi_set_clock(dev->parent, true);
 	if (ret)
@@ -302,9 +452,19 @@ static int sun4i_spi_claim_bus(struct udevice *dev)
 	setbits_le32(SPI_REG(priv, SPI_GCR), SUN4I_CTL_ENABLE |
 		     SUN4I_CTL_MASTER | SPI_BIT(priv, SPI_GCR_TP));
 
-	if (priv->variant->has_soft_reset)
-		setbits_le32(SPI_REG(priv, SPI_GCR),
-			     SPI_BIT(priv, SPI_GCR_SRST));
+	if (priv->variant->has_soft_reset) {
+		void __iomem *gcr = (void __iomem *)(uintptr_t)
+				    SPI_REG(priv, SPI_GCR);
+		u32 srst = SPI_BIT(priv, SPI_GCR_SRST);
+		u32 val;
+
+		setbits_le32(gcr, srst);
+		ret = readl_poll_timeout(gcr, val, !(val & srst), 1000);
+		if (ret) {
+			sun4i_spi_set_clock(dev->parent, false);
+			return ret;
+		}
+	}
 
 	setbits_le32(SPI_REG(priv, SPI_TCR), SPI_BIT(priv, SPI_TCR_CS_MANUAL) |
 		     SPI_BIT(priv, SPI_TCR_CS_ACTIVE_LOW));
@@ -321,6 +481,7 @@ static int sun4i_spi_claim_bus(struct udevice *dev)
 				SPI_BIT(priv, SPI_TCR_SDC) |
 				SPI_BIT(priv, SPI_TCR_SDM),
 				SPI_BIT(priv, SPI_TCR_SDM));
+		sun4i_spi_apply_mode(priv);
 	}
 
 	return 0;
@@ -329,6 +490,9 @@ static int sun4i_spi_claim_bus(struct udevice *dev)
 static int sun4i_spi_release_bus(struct udevice *dev)
 {
 	struct sun4i_spi_priv *priv = dev_get_priv(dev->parent);
+
+	if (priv->variant->has_new_sample_mode)
+		return 0;
 
 	clrbits_le32(SPI_REG(priv, SPI_GCR), SUN4I_CTL_ENABLE);
 
@@ -407,12 +571,238 @@ static int sun4i_spi_xfer(struct udevice *dev, unsigned int bitlen,
 	return 0;
 }
 
+static bool sun4i_spi_mem_supports_op(struct spi_slave *slave,
+				      const struct spi_mem_op *op)
+{
+	struct sun4i_spi_priv *priv = dev_get_priv(slave->dev->parent);
+	size_t hdr_len = op->cmd.nbytes + op->addr.nbytes + op->dummy.nbytes;
+
+	if (!priv->variant->has_mem_ops)
+		return spi_mem_default_supports_op(slave, op);
+
+	if (!spi_mem_default_supports_op(slave, op))
+		return false;
+
+	if (op->addr.nbytes > sizeof(op->addr.val))
+		return false;
+
+	/*
+	 * Single-burst hardware sends cmd, addr and dummy over 1 line
+	 * (BCC.STC) before switching to the optional dual/quad data phase.
+	 */
+	if ((op->cmd.nbytes && op->cmd.buswidth > 1) ||
+	    (op->addr.nbytes && op->addr.buswidth > 1) ||
+	    (op->dummy.nbytes && op->dummy.buswidth > 1))
+		return false;
+
+	if (op->data.dir == SPI_MEM_DATA_OUT && op->data.buswidth > 1)
+		return false;
+
+	if (hdr_len > priv->variant->fifo_depth)
+		return false;
+
+	if (hdr_len + op->data.nbytes > SUN4I_MAX_XFER_SIZE)
+		return false;
+
+	return true;
+}
+
+static int sun4i_spi_mem_adjust_op_size(struct spi_slave *slave,
+					struct spi_mem_op *op)
+{
+	struct sun4i_spi_priv *priv = dev_get_priv(slave->dev->parent);
+	size_t hdr_len = op->cmd.nbytes + op->addr.nbytes + op->dummy.nbytes;
+	size_t max_data;
+
+	if (!priv->variant->has_mem_ops)
+		return 0;
+
+	if (hdr_len >= SUN4I_MAX_XFER_SIZE)
+		return -EINVAL;
+
+	max_data = SUN4I_MAX_XFER_SIZE - hdr_len;
+	if (max_data >= 4)
+		max_data = ALIGN_DOWN(max_data, 4);
+
+	if (op->data.nbytes > max_data)
+		op->data.nbytes = max_data;
+
+	return 0;
+}
+
+static int sun4i_spi_mem_exec_op(struct spi_slave *slave,
+				 const struct spi_mem_op *op)
+{
+	struct udevice *bus = slave->dev->parent;
+	struct sun4i_spi_priv *priv = dev_get_priv(bus);
+	struct dm_spi_slave_plat *slave_plat = dev_get_parent_plat(slave->dev);
+	void __iomem *txd = (void __iomem *)(uintptr_t)SPI_REG(priv, SPI_TXD);
+	void __iomem *rxd = (void __iomem *)(uintptr_t)SPI_REG(priv, SPI_RXD);
+	void __iomem *int_sta = (void __iomem *)(uintptr_t)
+				(priv->base + SUN6I_INT_STA_REG);
+	void __iomem *int_ctl = (void __iomem *)(uintptr_t)
+				(priv->base + SUN6I_INT_CTL_REG);
+	u32 hdr_len = op->cmd.nbytes + op->addr.nbytes + op->dummy.nbytes;
+	u32 max_rate = priv->variant->max_rate ? priv->variant->max_rate :
+		       SUN4I_SPI_MAX_RATE;
+	u32 tx_len = hdr_len, rx_len = 0;
+	u32 speed_hz, eff_speed, bcc, val, i;
+	u64 xfer_bits, xfer_us, timeout_us;
+	bool cs_active = !(slave->mode & SPI_CS_HIGH);
+	ulong start, timeout_ms;
+	int ret;
+
+	if (!priv->variant->has_mem_ops)
+		return -EOPNOTSUPP;
+
+	if (op->data.dir == SPI_MEM_DATA_OUT) {
+		if (op->data.buswidth > 1)
+			return -EOPNOTSUPP;
+		tx_len += op->data.nbytes;
+	} else if (op->data.dir == SPI_MEM_DATA_IN) {
+		rx_len = op->data.nbytes;
+	}
+
+	if (hdr_len > priv->variant->fifo_depth ||
+	    tx_len + rx_len > SUN4I_MAX_XFER_SIZE)
+		return -EOPNOTSUPP;
+
+	if (op->max_freq && slave->max_hz)
+		speed_hz = min(op->max_freq, slave->max_hz);
+	else
+		speed_hz = op->max_freq ? op->max_freq : slave->max_hz;
+	if (!speed_hz)
+		speed_hz = priv->freq ? priv->freq : SUN4I_SPI_DEFAULT_RATE;
+	speed_hz = clamp_val(speed_hz, SUN4I_SPI_MIN_RATE, max_rate);
+
+	writel(~0U, int_sta);
+	writel(0, int_ctl);
+
+	ret = sun4i_spi_reset_fifo(priv);
+	if (ret)
+		return ret;
+
+	sun4i_spi_apply_mode(priv);
+
+	ret = sun4i_spi_apply_speed_t153(bus, speed_hz, &eff_speed);
+	if (ret)
+		return ret;
+
+	setbits_le32(SPI_REG(priv, SPI_TCR),
+		     SPI_BIT(priv, SPI_TCR_CS_MANUAL) | SUN6I_TFR_CTL_DHB);
+
+	xfer_bits = (u64)tx_len * 8;
+	if (op->data.dir == SPI_MEM_DATA_IN && rx_len)
+		xfer_bits += DIV_ROUND_UP_ULL((u64)rx_len * 8,
+					      max_t(u32, op->data.buswidth, 1));
+	xfer_us = DIV_ROUND_UP_ULL(xfer_bits * USEC_PER_SEC, eff_speed);
+	timeout_us = min_t(u64, max_t(u64, 100000ULL, xfer_us * 4),
+			   60ULL * USEC_PER_SEC);
+	timeout_ms = DIV_ROUND_UP_ULL(timeout_us, 1000ULL);
+
+	sun4i_spi_set_cs(bus, slave_plat->cs[0], cs_active);
+
+	bcc = tx_len & SUN6I_BURST_CTL_STC_MASK;
+	if (op->data.dir == SPI_MEM_DATA_IN) {
+		if (op->data.buswidth == 4)
+			bcc |= SUN6I_BURST_CTL_QUAD_EN;
+		else if (op->data.buswidth == 2)
+			bcc |= SUN6I_BURST_CTL_DRM;
+	}
+
+	writel(bcc, SPI_REG(priv, SPI_BCTL));
+	writel(tx_len + rx_len, SPI_REG(priv, SPI_BC));
+	writel(tx_len, SPI_REG(priv, SPI_TC));
+
+	for (i = 0; i < op->cmd.nbytes; i++)
+		writeb(op->cmd.opcode >> (8 * (op->cmd.nbytes - i - 1)), txd);
+	for (i = 0; i < op->addr.nbytes; i++)
+		writeb(op->addr.val >> (8 * (op->addr.nbytes - i - 1)), txd);
+	for (i = 0; i < op->dummy.nbytes; i++)
+		writeb(0xff, txd);
+
+	if (op->data.dir == SPI_MEM_DATA_OUT && op->data.nbytes) {
+		const u8 *tx_pos = op->data.buf.out;
+		u32 tx_rem = op->data.nbytes;
+		u32 chunk = min_t(u32, tx_rem,
+				  priv->variant->fifo_depth - hdr_len);
+
+		sun4i_spi_write_fifo(txd, tx_pos, chunk);
+		tx_pos += chunk;
+		tx_rem -= chunk;
+
+		setbits_le32(SPI_REG(priv, SPI_TCR),
+			     SPI_BIT(priv, SPI_TCR_XCH));
+
+		start = get_timer(0);
+		while (tx_rem) {
+			u32 tf_cnt = (readl(SPI_REG(priv, SPI_FSR)) >>
+				      SUN6I_FIFO_STA_TF_CNT_SHIFT) & 0xff;
+
+			if (tf_cnt < priv->variant->fifo_depth) {
+				chunk = min_t(u32, tx_rem,
+					      priv->variant->fifo_depth - tf_cnt);
+				sun4i_spi_write_fifo(txd, tx_pos, chunk);
+				tx_pos += chunk;
+				tx_rem -= chunk;
+			} else if (get_timer(start) > timeout_ms) {
+				ret = -ETIMEDOUT;
+				goto out;
+			}
+		}
+	} else {
+		setbits_le32(SPI_REG(priv, SPI_TCR),
+			     SPI_BIT(priv, SPI_TCR_XCH));
+	}
+
+	if (rx_len) {
+		u8 *rx_pos = op->data.buf.in;
+		u32 rx_rem = rx_len;
+
+		start = get_timer(0);
+		while (rx_rem) {
+			u32 cnt = readl(SPI_REG(priv, SPI_FSR)) &
+				  SPI_BIT(priv, SPI_FSR_RF_CNT_MASK);
+
+			if (cnt) {
+				cnt = min(cnt, rx_rem);
+				sun4i_spi_read_fifo(rxd, rx_pos, cnt);
+				rx_pos += cnt;
+				rx_rem -= cnt;
+			} else if (get_timer(start) > timeout_ms) {
+				ret = -ETIMEDOUT;
+				goto out;
+			}
+		}
+	}
+
+	ret = readl_poll_timeout(int_sta, val, val & SUN6I_INT_CTL_TC,
+				 (ulong)timeout_us);
+	if (!ret && (readl(SPI_REG(priv, SPI_FSR)) &
+		     SPI_BIT(priv, SPI_FSR_RF_CNT_MASK)))
+		ret = -EIO;
+
+out:
+	if (ret == -ETIMEDOUT) {
+		clrbits_le32(SPI_REG(priv, SPI_TCR),
+			     SPI_BIT(priv, SPI_TCR_XCH));
+		sun4i_spi_reset_fifo(priv);
+	}
+	clrbits_le32(SPI_REG(priv, SPI_TCR), SUN6I_TFR_CTL_DHB);
+	writel(~0U, int_sta);
+	sun4i_spi_set_cs(bus, slave_plat->cs[0], !cs_active);
+
+	return ret;
+}
+
 static int sun4i_spi_set_speed(struct udevice *dev, uint speed)
 {
 	struct sun4i_spi_priv *priv = dev_get_priv(dev);
+	uint max_rate = priv->variant->max_rate ? priv->variant->max_rate :
+			SUN4I_SPI_MAX_RATE;
 
-	if (speed > SUN4I_SPI_MAX_RATE)
-		speed = SUN4I_SPI_MAX_RATE;
+	if (speed > max_rate)
+		speed = max_rate;
 
 	if (speed < SUN4I_SPI_MIN_RATE)
 		speed = SUN4I_SPI_MIN_RATE;
@@ -431,12 +821,19 @@ static int sun4i_spi_set_mode(struct udevice *dev, uint mode)
 	return 0;
 }
 
+static const struct spi_controller_mem_ops sun4i_spi_mem_ops = {
+	.supports_op		= sun4i_spi_mem_supports_op,
+	.adjust_op_size		= sun4i_spi_mem_adjust_op_size,
+	.exec_op		= sun4i_spi_mem_exec_op,
+};
+
 static const struct dm_spi_ops sun4i_spi_ops = {
 	.claim_bus		= sun4i_spi_claim_bus,
 	.release_bus		= sun4i_spi_release_bus,
 	.xfer			= sun4i_spi_xfer,
 	.set_speed		= sun4i_spi_set_speed,
 	.set_mode		= sun4i_spi_set_mode,
+	.mem_ops		= &sun4i_spi_mem_ops,
 };
 
 static int sun4i_spi_probe(struct udevice *bus)
@@ -465,6 +862,9 @@ static int sun4i_spi_probe(struct udevice *bus)
 
 	priv->variant = plat->variant;
 	priv->base = plat->base;
+
+	if (priv->variant->has_new_sample_mode)
+		return sun4i_spi_init_hw(bus);
 
 	return 0;
 }
@@ -574,8 +974,11 @@ static const struct sun4i_spi_variant sun8i_t153_spi_variant = {
 	.regs			= sun6i_spi_regs,
 	.bits			= sun6i_spi_bits,
 	.fifo_depth		= 128,
+	.max_rate		= 100000000,
 	.has_soft_reset		= true,
 	.has_burst_ctl		= true,
+	.has_new_sample_mode	= true,
+	.has_mem_ops		= true,
 };
 
 static const struct udevice_id sun4i_spi_ids[] = {
