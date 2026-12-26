@@ -73,11 +73,13 @@
 
 #define SUN6I_CTL_ENABLE            BIT(0)
 #define SUN6I_CTL_MASTER            BIT(1)
+#define SUN6I_CTL_MODE_SEL          BIT(2)
 #define SUN6I_CTL_TP                BIT(7)
 #define SUN6I_CTL_SRST              BIT(31)
 #define SUN6I_TCR_SPOL              BIT(2)
 #define SUN6I_TCR_SS_OWNER          BIT(6)
 #define SUN6I_TCR_SS_LEVEL          BIT(7)
+#define SUN6I_TCR_DHB               BIT(8)
 #define SUN6I_TCR_SDM               BIT(13)
 #define SUN6I_TCR_XCH               BIT(31)
 #define SUN6I_FCR_RF_RST            BIT(15)
@@ -148,6 +150,7 @@ static void spi0_pinmux_setup(unsigned int pin_function)
 		sunxi_gpio_set_cfgpin(SUNXI_GPC(4), pin_function);
 		sunxi_gpio_set_cfgpin(SUNXI_GPC(5), pin_function);
 		if (pin_function != SUNXI_GPIO_DISABLE) {
+			sunxi_gpio_set_drv(SUNXI_GPC(0), 3);
 			sunxi_gpio_set_pull(SUNXI_GPC(1), SUNXI_GPIO_PULL_UP);
 			sunxi_gpio_set_pull(SUNXI_GPC(4), SUNXI_GPIO_PULL_UP);
 			sunxi_gpio_set_pull(SUNXI_GPC(5), SUNXI_GPIO_PULL_UP);
@@ -208,6 +211,9 @@ static void spi0_enable_clock(void)
 	if (IS_ENABLED(CONFIG_MACH_SUNIV)) {
 		/* Divide by 32, clock source is AHB clock 200MHz */
 		writel(SPI0_CLK_DIV_BY_32, base + SUN6I_SPI0_CCTL);
+	} else if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
+		/* 100 MHz from pll-peri0-200m (mux=3) / 2 (M=1) */
+		writel(BIT(31) | (3 << 24) | 1, CCM_SPI0_CLK);
 	} else {
 		/* New SoCs do not have a clock divider inside */
 		if (!IS_ENABLED(CONFIG_SUNXI_GEN_NCAT2)) {
@@ -226,15 +232,26 @@ static void spi0_enable_clock(void)
 		setbits_le32(base + SUN6I_SPI0_GCR, SUN6I_CTL_MASTER |
 			     SUN6I_CTL_ENABLE |
 			     (IS_ENABLED(CONFIG_MACH_SUN8I_T153) ?
-			      SUN6I_CTL_TP : 0) |
+			      SUN6I_CTL_TP | SUN6I_CTL_MODE_SEL : 0) |
 			     SUN6I_CTL_SRST);
 		/* Wait for completion */
-		while (readl(base + SUN6I_SPI0_GCR) & SUN6I_CTL_SRST)
-			;
+		if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
+			int timeout = 1000;
+
+			while ((readl(base + SUN6I_SPI0_GCR) &
+				SUN6I_CTL_SRST) && --timeout > 0)
+				udelay(1);
+			if (!timeout)
+				return;
+		} else {
+			while (readl(base + SUN6I_SPI0_GCR) & SUN6I_CTL_SRST)
+				;
+		}
 
 		if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
-			writel(SPI0_CLK_DIV_BY_2, base + SUN6I_SPI0_CCTL);
-
+			writel(SUN6I_CTL_MASTER | SUN6I_CTL_ENABLE |
+			       SUN6I_CTL_TP | SUN6I_CTL_MODE_SEL,
+			       base + SUN6I_SPI0_GCR);
 			/* Reset TX/RX FIFOs */
 			setbits_le32(base + SUN6I_SPI0_FCR,
 				     SUN6I_FCR_TF_RST | SUN6I_FCR_RF_RST);
@@ -244,11 +261,11 @@ static void spi0_enable_clock(void)
 		 * For new SoCs we should configure sample mode depending on
 		 * input clock. As 24MHz from OSC24M is used, we could use
 		 * normal sample mode by setting SDM bit in the TCR register.
-		 * On T153, use manual CS0 (deasserted high) for reliable
-		 * SPI-NAND framing without altering other NCAT2 platforms.
+		 * On T153, new sample mode at 100 MHz uses SDM=0, SDC=0,
+		 * SDC1=0 with manual CS0 (deasserted high) and DHB enabled.
 		 */
 		if (IS_ENABLED(CONFIG_MACH_SUN8I_T153))
-			writel(SUN6I_TCR_SDM | SUN6I_TCR_SS_OWNER |
+			writel(SUN6I_TCR_DHB | SUN6I_TCR_SS_OWNER |
 			       SUN6I_TCR_SS_LEVEL | SUN6I_TCR_SPOL,
 			       base + SUN6I_SPI0_TCR);
 		else if (IS_ENABLED(CONFIG_SUNXI_GEN_NCAT2))
@@ -366,39 +383,87 @@ static int spi0_xfer_sun6i(uintptr_t base, const u8 *tx, u32 tx_len,
 	/* Assert CS0 low */
 	clrbits_le32(base + SUN6I_SPI0_TCR, SUN6I_TCR_SS_LEVEL);
 
-	/* Full-duplex transfer matching drivers/spi/spi-sunxi.c */
-	writel(total, base + SUN6I_SPI0_MBC);
-	writel(total, base + SUN6I_SPI0_MTC);
-	writel(total, base + SUN6I_SPI0_BCC);
+	if (IS_ENABLED(CONFIG_MACH_SUN8I_T153)) {
+		u32 rem = rx_len;
 
-	for (i = 0; i < tx_len; i++)
-		writeb(tx[i], base + SUN6I_SPI0_TXD);
-	for (i = 0; i < rx_len; i++)
-		writeb(0x00, base + SUN6I_SPI0_TXD);
+		/* Half-duplex burst with DHB enabled (discards header RX) */
+		writel(total, base + SUN6I_SPI0_MBC);
+		writel(tx_len, base + SUN6I_SPI0_MTC);
+		writel(tx_len, base + SUN6I_SPI0_BCC);
 
-	setbits_le32(base + SUN6I_SPI0_TCR, SUN6I_TCR_XCH);
+		for (i = 0; i < tx_len; i++)
+			writeb(tx[i], base + SUN6I_SPI0_TXD);
 
-	timeout = 100000;
-	while ((readl(base + SUN6I_SPI0_TCR) & SUN6I_TCR_XCH) && --timeout > 0)
-		;
-	if (!timeout) {
-		ret = -ETIMEDOUT;
-		goto out;
+		setbits_le32(base + SUN6I_SPI0_TCR, SUN6I_TCR_XCH);
+
+		timeout = 1000000;
+		while (rem) {
+			u32 cnt = readl(base + SUN6I_SPI0_FIFO_STA) & 0xff;
+
+			if (!cnt) {
+				if (--timeout <= 0) {
+					ret = -ETIMEDOUT;
+					goto out;
+				}
+				continue;
+			}
+			cnt = min(cnt, rem);
+			if (IS_ALIGNED((unsigned long)rx, 4) && cnt >= 4) {
+				u32 words = cnt / 4;
+
+				readsl(base + SUN6I_SPI0_RXD, rx, words);
+				rx += words * 4;
+				rem -= words * 4;
+			} else {
+				readsb(base + SUN6I_SPI0_RXD, rx, cnt);
+				rx += cnt;
+				rem -= cnt;
+			}
+		}
+
+		timeout = 100000;
+		while ((readl(base + SUN6I_SPI0_TCR) & SUN6I_TCR_XCH) &&
+		       --timeout > 0)
+			;
+		if (!timeout)
+			ret = -ETIMEDOUT;
+	} else {
+		/* Full-duplex transfer matching drivers/spi/spi-sunxi.c */
+		writel(total, base + SUN6I_SPI0_MBC);
+		writel(total, base + SUN6I_SPI0_MTC);
+		writel(total, base + SUN6I_SPI0_BCC);
+
+		for (i = 0; i < tx_len; i++)
+			writeb(tx[i], base + SUN6I_SPI0_TXD);
+		for (i = 0; i < rx_len; i++)
+			writeb(0x00, base + SUN6I_SPI0_TXD);
+
+		setbits_le32(base + SUN6I_SPI0_TCR, SUN6I_TCR_XCH);
+
+		timeout = 100000;
+		while ((readl(base + SUN6I_SPI0_TCR) & SUN6I_TCR_XCH) &&
+		       --timeout > 0)
+			;
+		if (!timeout) {
+			ret = -ETIMEDOUT;
+			goto out;
+		}
+
+		timeout = 100000;
+		while (((readl(base + SUN6I_SPI0_FIFO_STA) & 0xff) < total) &&
+		       --timeout > 0)
+			;
+		if (!timeout) {
+			ret = -ETIMEDOUT;
+			goto out;
+		}
+
+		for (i = 0; i < tx_len; i++)
+			readb(base + SUN6I_SPI0_RXD);
+
+		for (i = 0; i < rx_len; i++)
+			rx[i] = readb(base + SUN6I_SPI0_RXD);
 	}
-
-	timeout = 100000;
-	while (((readl(base + SUN6I_SPI0_FIFO_STA) & 0xff) < total) && --timeout > 0)
-		;
-	if (!timeout) {
-		ret = -ETIMEDOUT;
-		goto out;
-	}
-
-	for (i = 0; i < tx_len; i++)
-		readb(base + SUN6I_SPI0_RXD);
-
-	for (i = 0; i < rx_len; i++)
-		rx[i] = readb(base + SUN6I_SPI0_RXD);
 
 out:
 	/* Deassert CS0 high */
@@ -472,7 +537,8 @@ static int spi0_nand_read_data(void *buf, u32 addr, u32 len)
 		u32 blk = page / SPI_NAND_PAGES_PER_BLOCK;
 		u8 cmd[4];
 
-		if (chunk > SPI_READ_MAX_SIZE)
+		if (!IS_ENABLED(CONFIG_MACH_SUN8I_T153) &&
+		    chunk > SPI_READ_MAX_SIZE)
 			chunk = SPI_READ_MAX_SIZE;
 
 		/* Always verify BBM at block start, even when starting mid-block */
