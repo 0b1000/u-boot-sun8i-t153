@@ -14,6 +14,7 @@ properties:
     enum:
       - allwinner,sun8i-h3-crypto
       - allwinner,sun8i-r40-crypto
+      - allwinner,sun8i-t153-crypto
       - allwinner,sun20i-d1-crypto
       - allwinner,sun50i-a64-crypto
       - allwinner,sun50i-h5-crypto
@@ -31,7 +32,8 @@ properties:
       - description: Bus clock
       - description: Module clock
       - description: MBus clock
-      - description: TRNG clock (RC oscillator)
+      - description: TRNG clock (RC oscillator) or CE system bus clock
+      - description: MBus software configuration gate clock
     minItems: 2
 
   clock-names:
@@ -39,43 +41,66 @@ properties:
       - const: bus
       - const: mod
       - const: ram
-      - const: trng
+      - enum: [ trng, sys ]
+      - const: mbus-en
     minItems: 2
 
   resets:
     maxItems: 1
 
-if:
-  properties:
-    compatible:
-      enum:
-        - allwinner,sun20i-d1-crypto
-        - allwinner,sun50i-h616-crypto
-then:
-  properties:
-    clocks:
-      minItems: 4
-    clock-names:
-      minItems: 4
-else:
-  if:
-    properties:
-      compatible:
-        const: allwinner,sun50i-h6-crypto
-  then:
-    properties:
-      clocks:
-        minItems: 3
-        maxItems: 3
-      clock-names:
-        minItems: 3
-        maxItems: 3
-  else:
-    properties:
-      clocks:
-        maxItems: 2
-      clock-names:
-        maxItems: 2
+allOf:
+  - if:
+      properties:
+        compatible:
+          const: allwinner,sun8i-t153-crypto
+    then:
+      properties:
+        clocks:
+          minItems: 5
+        clock-names:
+          items:
+            - const: bus
+            - const: mod
+            - const: ram
+            - const: sys
+            - const: mbus-en
+    else:
+      if:
+        properties:
+          compatible:
+            enum:
+              - allwinner,sun20i-d1-crypto
+              - allwinner,sun50i-h616-crypto
+      then:
+        properties:
+          clocks:
+            minItems: 4
+            maxItems: 4
+          clock-names:
+            items:
+              - const: bus
+              - const: mod
+              - const: ram
+              - const: trng
+      else:
+        if:
+          properties:
+            compatible:
+              const: allwinner,sun50i-h6-crypto
+        then:
+          properties:
+            clocks:
+              minItems: 3
+              maxItems: 3
+            clock-names:
+              minItems: 3
+              maxItems: 3
+        else:
+          properties:
+            clocks:
+              maxItems: 2
+            clock-names:
+              maxItems: 2
 
 required:
   - compatible

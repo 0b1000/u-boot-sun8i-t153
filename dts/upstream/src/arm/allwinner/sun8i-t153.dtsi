@@ -395,6 +395,19 @@
 			};
 		};
 
+		crypto: crypto@3040000 {
+			compatible = "allwinner,sun8i-t153-crypto";
+			reg = <0x03040000 0x800>;
+			interrupts = <GIC_SPI 52 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_CE_SYS_IP_AHB>,
+				 <&ccu CLK_CE_SYS>,
+				 <&ccu CLK_MBUS_BUS_CE_SYS>,
+				 <&ccu CLK_BUS_CE_SYS>,
+				 <&ccu CLK_MBUS_BUS_CE_SYS_SW_CFG>;
+			clock-names = "bus", "mod", "ram", "sys", "mbus-en";
+			resets = <&ccu RST_BUS_CE_SYS>;
+		};
+
 		gic: interrupt-controller@3401000 {
 			compatible = "arm,gic-400";
 			reg = <0x03401000 0x1000>,
