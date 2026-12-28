@@ -3,7 +3,7 @@
  * Copyright (C) 2024 Allwinner Technology Co., Ltd.
  *
  * Devicetree overlay for the Alientek 7-inch 1024x600 RGB LCD panel,
- * PWM backlight, and Goodix GT911 touchscreen on ATK-DLT153S-NAND.
+ * PWM backlight, and Goodix GT911 touchscreen on ATK-DLT153S.
  */
 
 /dts-v1/;

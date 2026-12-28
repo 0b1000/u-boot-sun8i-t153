@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0-only OR MIT)
 /*
  * Devicetree overlay for an Espressif coprocessor running esp-hosted-linux
- * (ESP32/S2/S3/C2/C3/C5/C6/C61) over SPI2 on the ATK-DLT153S-NAND expansion header.
+ * (ESP32/S2/S3/C2/C3/C5/C6/C61) over SPI2 on the ATK-DLT153S expansion header.
  *
  * Adjust reset-gpios, handshake-gpios, and data-ready-gpios to match the
  * actual expansion header wiring. Avoid PK10 (pwm0_ch6_pk_pins), PJ0 (hp-det),

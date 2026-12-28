@@ -2,8 +2,8 @@
 /*
  * Copyright (C) 2024 Allwinner Technology Co., Ltd.
  *
- * Devicetree overlay for the Alientek 4.3-inch 800x480 RGB LCD panel,
- * PWM backlight, and Goodix GT911 touchscreen on ATK-DLT153S-NAND.
+ * Devicetree overlay for the Alientek 10.1-inch 1280x800 RGB LCD panel,
+ * PWM backlight, and Goodix GT911 touchscreen on ATK-DLT153S.
  */
 
 /dts-v1/;
@@ -21,24 +21,24 @@
 	};
 
 	panel: panel {
-		compatible = "alientek,atk-rgb-4p3-480p", "panel-dpi";
+		compatible = "alientek,atk-rgb-10p1-800p", "panel-dpi";
 		power-supply = <&reg_vcc3v3>;
 		backlight = <&backlight>;
 
 		panel-timing {
-			clock-frequency = <33000000>;
-			hactive = <800>;
-			vactive = <480>;
-			hfront-porch = <40>;
-			hback-porch = <88>;
-			hsync-len = <48>;
-			vback-porch = <32>;
-			vfront-porch = <13>;
+			clock-frequency = <71100000>;
+			hactive = <1280>;
+			vactive = <800>;
+			hfront-porch = <70>;
+			hback-porch = <80>;
+			hsync-len = <10>;
+			vback-porch = <10>;
+			vfront-porch = <10>;
 			vsync-len = <3>;
 			hsync-active = <0>;
 			vsync-active = <0>;
 			de-active = <0>;
-			pixelclk-active = <0>;
+			pixelclk-active = <1>;
 		};
 
 		port {

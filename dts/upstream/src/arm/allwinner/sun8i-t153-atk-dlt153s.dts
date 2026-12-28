@@ -11,12 +11,13 @@
 #include "sun8i-t153.dtsi"
 
 / {
-	model = "Alientek ATK-DLT153S-NAND";
-	compatible = "alientek,atk-dlt153s-nand", "allwinner,sun8i-t153";
+	model = "Alientek ATK-DLT153S";
+	compatible = "alientek,atk-dlt153s", "allwinner,sun8i-t153";
 
 	aliases {
 		ethernet0 = &gmac0;
 		ethernet1 = &gmac1;
+		mmc0 = &mmc0;
 		serial0 = &uart0;
 		serial5 = &uart5;
 		serial7 = &uart7;
@@ -351,13 +352,8 @@
 			};
 
 			partition@200000 {
-				label = "kernel";
-				reg = <0x00200000 0x00a00000>;
-			};
-
-			partition@c00000 {
 				label = "ubi";
-				reg = <0x00c00000 0x1f400000>;
+				reg = <0x00200000 0x1fe00000>;
 			};
 		};
 	};

@@ -3,7 +3,7 @@
  * Copyright (C) 2024 Allwinner Technology Co., Ltd.
  *
  * Devicetree overlay for the Alientek 10.1-inch 1280x800 LVDS LCD panel,
- * PWM backlight, and Goodix GT911 touchscreen on ATK-DLT153S-NAND.
+ * PWM backlight, and Goodix GT911 touchscreen on ATK-DLT153S.
  */
 
 /dts-v1/;
