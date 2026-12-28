@@ -127,6 +127,12 @@
 	status = "okay";
 };
 
+&ccu {
+	assigned-clocks = <&ccu CLK_APB_UART>;
+	assigned-clock-parents = <&ccu CLK_PLL_PERI0_480M>;
+	assigned-clock-rates = <32000000>;
+};
+
 &dsi0 {
 	vcc-dsi-supply = <&reg_vcc3v3>;
 };

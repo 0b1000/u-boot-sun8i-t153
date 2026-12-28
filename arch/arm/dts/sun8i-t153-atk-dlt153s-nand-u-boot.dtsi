@@ -18,6 +18,11 @@
 
 &ccu {
 	bootph-all;
+
+	/* The U-Boot console divisor is based on the 24 MHz oscillator. */
+	/delete-property/ assigned-clocks;
+	/delete-property/ assigned-clock-parents;
+	/delete-property/ assigned-clock-rates;
 };
 
 &pio {
